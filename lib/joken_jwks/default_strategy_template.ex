@@ -65,6 +65,11 @@ defmodule JokenJwks.DefaultStrategyTemplate do
     - `explicit_alg` (`String.t()`): the JWS algorithm for use with the key.
       Overrides the one in the JWK
 
+    - `fetcher` (`module()` - default `JokenJwks.HttpFetcher`): the module that
+      fetches the keys. It implements `JokenJwks.Fetcher`. Set it to fetch with
+      an HTTP client other than Tesla. The `http_*` options apply only to
+      `JokenJwks.HttpFetcher`
+
     - `http_max_retries_per_fetch` (`pos_integer()` - default `10`): passed to
       `Tesla.Middleware.Retry`
 
@@ -237,9 +242,11 @@ defmodule JokenJwks.DefaultStrategyTemplate do
     end
   end
 
-  @doc "Fetch signers with `JokenJwks.HttpFetcher`"
+  @doc "Fetch signers with the `:fetcher` module, `JokenJwks.HttpFetcher` by default"
   def fetch_signers(module, url, opts) do
-    with {:ok, keys} <- HttpFetcher.fetch_signers(url, opts),
+    fetcher = Keyword.get(opts, :fetcher, HttpFetcher)
+
+    with {:ok, keys} <- fetcher.fetch_signers(url, opts),
          {:ok, signers} <- validate_and_parse_keys(keys, opts) do
       :telemetry.execute(
         @telemetry_prefix ++ [:signers],

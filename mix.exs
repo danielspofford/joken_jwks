@@ -51,7 +51,10 @@ defmodule JokenJwks.MixProject do
       {:excoveralls, "~> 0.14", only: :test},
 
       # tests
-      {:mox, "~> 1.0", only: :test}
+      {:mox, "~> 1.0", only: :test},
+      # The example Req fetcher in test/support and its Req.Test tests
+      {:req, "~> 0.5", only: :test},
+      {:plug, "~> 1.15", only: :test}
     ]
   end
 

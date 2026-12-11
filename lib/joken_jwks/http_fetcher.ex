@@ -15,6 +15,8 @@ defmodule JokenJwks.HttpFetcher do
 
   See our tests for an example of mocking the HTTP fetching.
   """
+  @behaviour JokenJwks.Fetcher
+
   alias Tesla.Middleware, as: M
 
   @doc """
@@ -25,6 +27,7 @@ defmodule JokenJwks.HttpFetcher do
 
   We use `:hackney` as it validates certificates automatically.
   """
+  @impl JokenJwks.Fetcher
   @spec fetch_signers(binary, keyword()) :: {:ok, list} | {:error, atom} | no_return()
   def fetch_signers(url, opts) do
     metadata = %{url: url, opts: opts}
