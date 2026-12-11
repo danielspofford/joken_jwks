@@ -1,7 +1,8 @@
 defmodule JokenJwks.ReqFetcherTest do
-  # The strategy fetches in its own process, so the Req.Test stub must be shared, as a global
-  # Tesla.Mock would be.
-  use ExUnit.Case, async: false
+  # The stubs are private to each test. The strategy fetches in its own process, which
+  # start_supervised! starts under the test, so the test process is in the strategy's
+  # $ancestors, and Req.Test finds the test's stub through them.
+  use ExUnit.Case, async: true
 
   import ExUnit.CaptureLog
   import Mox
@@ -9,8 +10,7 @@ defmodule JokenJwks.ReqFetcherTest do
   alias JokenJwks.Test.ReqFetcher
   alias JokenJwks.TestUtils
 
-  setup {Req.Test, :set_req_test_to_shared}
-  setup :set_mox_global
+  setup {Req.Test, :set_req_test_to_private}
   setup :verify_on_exit!
 
   defp start_strategy do
