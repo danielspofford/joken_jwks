@@ -65,6 +65,11 @@ defmodule JokenJwks.DefaultStrategyTemplate do
     - `explicit_alg` (`String.t()`): the JWS algorithm for use with the key.
       Overrides the one in the JWK
 
+    - `http_client` (`module()` or `{module(), keyword()}` - default
+      `JokenJwks.HttpAdapter.Tesla`): the `JokenJwks.HttpAdapter` that makes the
+      HTTP request. Set it to fetch with an HTTP client other than Tesla. The
+      other `http_*` options apply to the Tesla adapter
+
     - `http_max_retries_per_fetch` (`pos_integer()` - default `10`): passed to
       `Tesla.Middleware.Retry`
 

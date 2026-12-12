@@ -5,27 +5,23 @@ defmodule JokenJwks.HttpFetcher do
   This must be a standard JWKS URI as per the specification here:
   https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
 
-  This uses the `Tesla` library to make it easy to test or change the adapter
-  if wanted.
+  The request goes through the `JokenJwks.HttpAdapter` in the `:http_client`
+  option: a module, or `{module, adapter_opts}`. The default is
+  `JokenJwks.HttpAdapter.Tesla`, whose options are `:http_adapter`,
+  `:http_middlewares`, `:http_max_retries_per_fetch` and `:http_delay_per_retry`.
 
-  Options include:
-
-  - `:http_adapter` (default: `Tesla.Adapter.Hackney`)
-  - `:http_middlewares`: a list of extra `Tesla.Middleware` configurations
-
-  See our tests for an example of mocking the HTTP fetching.
+  See our tests for examples of mocking the HTTP fetching.
   """
-  alias Tesla.Middleware, as: M
+
+  @default_client JokenJwks.HttpAdapter.Tesla
 
   @doc """
   Fetches the JWKS signers from the given url.
 
-  This retries up to 10 times with a fixed delay of 500 ms until the server
-  delivers an answer. We only perform a GET request that is idempotent.
-
-  We use `:hackney` as it validates certificates automatically.
+  We only perform a GET request that is idempotent. The adapter retries it:
+  the default Tesla adapter retries up to 10 times with a delay of 500 ms.
   """
-  @spec fetch_signers(binary, keyword()) :: {:ok, list} | {:error, atom} | no_return()
+  @spec fetch_signers(binary, keyword()) :: {:ok, list} | {:error, term()}
   def fetch_signers(url, opts) do
     metadata = %{url: url, opts: opts}
 
@@ -35,9 +31,12 @@ defmodule JokenJwks.HttpFetcher do
   end
 
   defp do_fetch(url, opts) do
-    with {:ok, resp} <- Tesla.get(new(opts), url),
+    {client, client_opts} = http_client(opts)
+
+    with {:ok, resp} <- client.request(:get, url, [], nil, Keyword.merge(opts, client_opts)),
          {:status, 200} <- {:status, resp.status},
-         {:keys, keys} when not is_nil(keys) <- {:keys, resp.body["keys"]} do
+         {:json, {:ok, %{} = jwks}} <- {:json, decode(resp.body)},
+         {:keys, keys} when is_list(keys) <- {:keys, jwks["keys"]} do
       {:ok, keys}
     else
       {:status, status} when is_integer(status) and status >= 400 and status < 500 ->
@@ -49,31 +48,29 @@ defmodule JokenJwks.HttpFetcher do
       {:status, _status} ->
         {:error, :status_not_200}
 
+      {:json, _not_a_json_object} ->
+        {:error, :invalid_jwks_json}
+
+      {:keys, _not_a_list} ->
+        {:error, :no_keys_on_response}
+
       {:error, :econnrefused} ->
         {:error, :could_not_reach_jwks_url}
 
-      {:keys, nil} ->
-        {:error, :no_keys_on_response}
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  @default_adapter Tesla.Adapter.Hackney
-
-  defp new(opts) do
-    adapter =
-      Application.get_env(:tesla, __MODULE__)[:adapter] ||
-        Application.get_env(:tesla, :adapter, @default_adapter)
-
-    adapter = opts[:http_adapter] || adapter
-
-    middleware =
-      [
-        {M.JSON, decode_content_types: ["application/jwk-set+json"]},
-        {M.Retry,
-         delay: opts[:http_delay_per_retry] || 500,
-         max_retries: opts[:http_max_retries_per_fetch] || 10}
-      ] ++ (opts[:http_middlewares] || [])
-
-    Tesla.client(middleware, adapter)
+  defp http_client(opts) do
+    case Keyword.get(opts, :http_client, @default_client) do
+      {module, client_opts} when is_atom(module) and is_list(client_opts) -> {module, client_opts}
+      module when is_atom(module) -> {module, []}
+    end
   end
+
+  # A client that decodes JSON itself, as Tesla.Middleware.JSON would, hands back a map.
+  defp decode(body) when is_binary(body), do: Jason.decode(body)
+  defp decode(%{} = body), do: {:ok, body}
+  defp decode(_body), do: :error
 end
