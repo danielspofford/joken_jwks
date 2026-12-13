@@ -17,6 +17,25 @@ defmodule JokenJwks.TelemetryHelper do
     ExUnit.Callbacks.on_exit(fn -> :telemetry.detach(id) end)
   end
 
+  @http_events [
+    [:joken_jwks, :http, :request, :start],
+    [:joken_jwks, :http, :request, :stop],
+    [:joken_jwks, :http, :request, :exception]
+  ]
+
+  @doc "Forwards the HTTP request events for `url` to the calling process."
+  def attach_http(url) do
+    id = {__MODULE__, make_ref()}
+    :ok = :telemetry.attach_many(id, @http_events, &__MODULE__.handle_http/4, {self(), url})
+    ExUnit.Callbacks.on_exit(fn -> :telemetry.detach(id) end)
+  end
+
+  def handle_http(event, measurements, %{url: url} = metadata, {pid, url}) do
+    send(pid, {:telemetry, event, measurements, metadata})
+  end
+
+  def handle_http(_event, _measurements, _metadata, _config), do: :ok
+
   def handle(event, measurements, %{source: source} = metadata, {pid, source}) do
     send(pid, {:telemetry, event, measurements, metadata})
   end
