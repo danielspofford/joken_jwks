@@ -115,8 +115,10 @@ defmodule JokenJwks.Source do
   so a crashing or hanging fetch cannot take the source down. Like a `Task`,
   that process has `$callers` and `$ancestors` set to the source followed by
   the source's own callers and ancestors, so test doubles that look up their
-  owner through them (`Req.Test`, `Mox`, `Tesla.Mock`) work from the process
-  that started the source.
+  owner through `$ancestors`, such as `Req.Test`, work from the process that
+  started the source. `Mox` (which `Tesla.Test` uses) looks only at
+  `$callers`, so a test that starts a source must allow it, before the
+  source starts: `Mox.allow(MyMock, self(), fn -> GenServer.whereis(name) end)`.
 
   At most one refresh runs at a time. Manual refreshes, lookups that miss and
   lookups made while loading all join the refresh in flight instead of

@@ -61,7 +61,8 @@ defmodule JokenJwks.MixProject do
       {:excoveralls, "~> 0.14", only: :test},
 
       # tests
-      {:plug, "~> 1.14", only: :test}
+      {:plug, "~> 1.14", only: :test},
+      {:mox, "~> 1.2", only: :test}
     ]
   end
 
