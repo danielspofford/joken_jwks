@@ -245,18 +245,35 @@ defmodule JokenJwks.Source do
   ## Options
 
     * `:timeout` - how long to wait for a refresh. Defaults to 15 seconds.
+
+    * `:refresh` - `false` makes the lookup read the table only: a miss
+      returns `:miss` without triggering a refresh, and a `:loading` source
+      returns `:unready` without waiting. Such a lookup never calls a local
+      source process. `JokenJwks.DefaultResolver` uses it to read several
+      sources before refreshing any. Defaults to `true`.
   """
   @spec lookup(source(), String.t() | nil, keyword()) :: {:ok, [Key.t()]} | :miss | :unready
   def lookup(source, kid, opts \\ []) when is_binary(kid) or is_nil(kid) do
-    opts = Keyword.validate!(opts, timeout: @call_timeout)
+    opts = Keyword.validate!(opts, timeout: @call_timeout, refresh: true)
     entry = if kid, do: {:kid, kid}, else: :all
+    refresh? = opts[:refresh] != false
 
     result =
       case snapshot(source, entry) do
-        {status, [_ | _] = keys} when status in @ready -> {:ok, keys}
-        {status, _} when status in @ready -> read_after(source, :unknown_kid, entry, opts)
-        {:loading, _} -> read_after(source, :wait, entry, opts)
-        {:unready, _} -> :unready
+        {status, [_ | _] = keys} when status in @ready ->
+          {:ok, keys}
+
+        {status, _} when status in @ready and refresh? ->
+          read_after(source, :unknown_kid, entry, opts)
+
+        {status, _} when status in @ready ->
+          :miss
+
+        {:loading, _} when refresh? ->
+          read_after(source, :wait, entry, opts)
+
+        _unready ->
+          :unready
       end
 
     :telemetry.execute([:joken_jwks, :source, :lookup], %{}, %{

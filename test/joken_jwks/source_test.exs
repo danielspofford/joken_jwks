@@ -203,6 +203,32 @@ defmodule JokenJwks.SourceTest do
     test "a kid that stays unknown is a miss", %{name: name} do
       assert Source.lookup(name, "zzz") == :miss
     end
+
+    test "refresh: false misses without calling the source", %{name: name, pid: pid} do
+      :sys.suspend(pid)
+      assert Source.lookup(name, "zzz", refresh: false) == :miss
+      assert {:ok, [%Key{kid: "b"}]} = Source.lookup(name, "b", refresh: false)
+      :sys.resume(pid)
+      refute_received {:telemetry, [:joken_jwks, :source, :refresh, :start], _, _}
+    end
+  end
+
+  describe "lookup/3 with refresh: false" do
+    test "does not wait while loading", ctx do
+      {name, pid} = start(fetch: gated_fetch())
+      assert Source.lookup(name, "a", refresh: false) == :unready
+      assert waiters(pid) == 0
+      respond({:ok, jwks([ctx.a])})
+      sync(pid)
+      assert {:ok, [_]} = Source.lookup(name, "a", refresh: false)
+    end
+
+    test "is unready when the source is unready" do
+      {name, pid} = start(fetch: gated_fetch())
+      respond({:error, :down})
+      sync(pid)
+      assert Source.lookup(name, "a", refresh: false) == :unready
+    end
   end
 
   describe "lookup/2 on sources without keys" do
