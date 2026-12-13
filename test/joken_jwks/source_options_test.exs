@@ -1,0 +1,101 @@
+defmodule JokenJwks.SourceOptionsTest do
+  use ExUnit.Case, async: true
+
+  alias JokenJwks.Source
+
+  @fetch {__MODULE__, :fetch, []}
+
+  def fetch, do: {:ok, %{"keys" => []}}
+
+  defp start(opts), do: Source.start_link(opts)
+
+  test "requires a keyword list" do
+    assert_raise ArgumentError, ~r/keyword list/, fn -> start([:nope]) end
+  end
+
+  test "rejects unknown options" do
+    assert_raise ArgumentError, ~r/unknown keys \[:nope\]/, fn ->
+      start(name: :x, fetch: @fetch, nope: 1)
+    end
+  end
+
+  test "requires a valid name" do
+    assert_raise ArgumentError, ~r/:name option is required/, fn -> start(fetch: @fetch) end
+
+    for name <- [nil, "string", {:local, :x}, {:via, "mod", :x}, 1] do
+      assert_raise ArgumentError, ~r/expected :name to be/, fn ->
+        start(name: name, fetch: @fetch)
+      end
+    end
+  end
+
+  test "requires exactly one of :fetch and :http" do
+    assert_raise ArgumentError, ~r/one of the :fetch and :http options is required/, fn ->
+      start(name: :x)
+    end
+
+    assert_raise ArgumentError, ~r/mutually exclusive/, fn ->
+      start(name: :x, fetch: @fetch, http: {SomeAdapter, url: "https://example.com"})
+    end
+  end
+
+  test "validates :fetch" do
+    for fetch <- [fn _ -> :ok end, {__MODULE__, :fetch}, {__MODULE__, :fetch, :args}, "f"] do
+      assert_raise ArgumentError, ~r/expected :fetch to be/, fn ->
+        start(name: :x, fetch: fetch)
+      end
+    end
+  end
+
+  test "validates :http and reports that it is not implemented yet" do
+    for http <- [SomeAdapter, {SomeAdapter, []}, {SomeAdapter, url: :x}, {"a", url: "u"}] do
+      assert_raise ArgumentError, ~r/expected :http to be/, fn -> start(name: :x, http: http) end
+    end
+
+    assert_raise ArgumentError, ~r/:http option is not implemented yet/, fn ->
+      start(name: :x, http: {SomeAdapter, url: "https://example.com/jwks"})
+    end
+  end
+
+  test "validates intervals and modes" do
+    invalid = [
+      refresh_interval: 0,
+      refresh_interval: :infinity,
+      min_refresh_interval: -1,
+      failure_retry_interval: 0,
+      max_age: 0,
+      max_age: :never,
+      unknown_kid_cooldown: -1,
+      fetch_timeout: 0,
+      initial_fetch: :lazy,
+      timer: :erlang
+    ]
+
+    for {key, value} <- invalid do
+      assert_raise ArgumentError, ~r/expected #{inspect(key)} to be/, fn ->
+        start([{key, value}, name: :x, fetch: @fetch])
+      end
+    end
+  end
+
+  test "child_spec/1 validates and uses the name in the id" do
+    spec = Source.child_spec(name: {:global, :abc}, fetch: @fetch)
+    assert spec.id == {Source, {:global, :abc}}
+    assert {Source, :start_link, [opts]} = spec.start
+    assert opts[:refresh_interval] == :timer.hours(1)
+
+    assert_raise ArgumentError, fn -> Source.child_spec(fetch: @fetch) end
+  end
+
+  test "fills in the documented defaults" do
+    %{start: {_, _, [opts]}} = Source.child_spec(name: :x, fetch: @fetch)
+
+    assert opts[:refresh_interval] == 3_600_000
+    assert opts[:min_refresh_interval] == 60_000
+    assert opts[:failure_retry_interval] == 10_000
+    assert opts[:max_age] == 86_400_000
+    assert opts[:unknown_kid_cooldown] == 300_000
+    assert opts[:fetch_timeout] == 10_000
+    assert opts[:initial_fetch] == :async
+  end
+end
