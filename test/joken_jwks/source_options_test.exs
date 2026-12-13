@@ -81,6 +81,13 @@ defmodule JokenJwks.SourceOptionsTest do
     end
   end
 
+  test "accepts the built-in adapters, whose clients are test dependencies" do
+    for adapter <- [JokenJwks.HTTP.Req, JokenJwks.HTTP.Tesla] do
+      refute function_exported?(adapter, :__missing_dependency__, 0)
+      assert %{id: {Source, :x}} = Source.child_spec(name: :x, http: {adapter, url: "u"})
+    end
+  end
+
   test "validates intervals and modes" do
     invalid = [
       refresh_interval: 0,
