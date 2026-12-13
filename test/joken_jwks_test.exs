@@ -377,9 +377,13 @@ defmodule JokenJwksTest do
     test "verifies a token with a key served by a Req.Test stub", ctx do
       stub = {__MODULE__, make_ref()}
       Req.Test.stub(stub, &Req.Test.json(&1, jwks([elem(ctx.rsa, 1)])))
+      name = unique_name()
+      # Needed with Req < 0.7, whose Req.Test does not read $ancestors.
+      Req.Test.allow(stub, self(), fn -> GenServer.whereis(name) end)
 
       name =
         source([],
+          name: name,
           http:
             {JokenJwks.HTTP.Req,
              url: "https://idp.example.com/.well-known/jwks.json",

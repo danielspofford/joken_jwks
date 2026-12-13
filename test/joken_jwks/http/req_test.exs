@@ -16,12 +16,15 @@ defmodule JokenJwks.HTTP.ReqTest do
   end
 
   # Starts a source fetching through JokenJwks.HTTP.Req and the Req.Test
-  # stub. The stub is owned by the test process; the fetch process finds it
-  # through its $ancestors.
+  # stub. The stub is owned by the test process. Req.Test finds it from the
+  # fetch process through $ancestors from Req 0.7 on; for older versions the
+  # source is allowed lazily by name (`allow: false` skips that).
   defp start(stub, opts \\ []) do
     {req_options, opts} = Keyword.pop(opts, :req_options, [])
+    {allow?, opts} = Keyword.pop(opts, :allow, true)
     req_options = Keyword.merge([plug: {Req.Test, stub}], req_options)
     name = :"req_source_#{System.unique_integer([:positive])}"
+    if allow?, do: Req.Test.allow(stub, self(), fn -> GenServer.whereis(name) end)
 
     source_opts =
       Keyword.merge(
@@ -69,6 +72,16 @@ defmodule JokenJwks.HTTP.ReqTest do
     assert {"accept", "application/jwk-set+json, application/json"} in headers
     assert Source.status(name) == :ready
     assert {:ok, [%Key{kid: "a", kty: "RSA"}]} = Source.lookup(name, "a")
+  end
+
+  @req_version :req |> Application.spec(:vsn) |> to_string()
+
+  @tag skip: Version.match?(@req_version, "< 0.7.0") && "Req.Test reads $ancestors from 0.7.0"
+  test "the stub needs no allowance on Req >= 0.7", %{stub: stub, a: a} do
+    serve(stub, [a])
+    {name, _pid} = start(stub, allow: false)
+
+    assert {:ok, [%Key{kid: "a"}]} = Source.lookup(name, "a")
   end
 
   test "an error status fails the refresh", %{stub: stub} do
@@ -217,8 +230,9 @@ defmodule JokenJwks.HTTP.ReqTest do
     end
 
     test "works without req_options" do
-      # No plug: a real request to a closed local port.
-      assert {:error, %Req.TransportError{}} =
+      # No plug: a real request to a closed local port. The error is
+      # Req.TransportError, or Finch's own with Req 0.5 and a recent Finch.
+      assert {:error, %{reason: :econnrefused}} =
                ReqAdapter.request(:get, "http://127.0.0.1:1/jwks", [], nil, url: "u")
     end
   end

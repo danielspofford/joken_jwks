@@ -375,6 +375,8 @@ defmodule JokenJwks.DefaultResolverCertificatesTest do
       )
 
       name = :"cert_resolver_http_#{System.unique_integer([:positive])}"
+      # Needed with Req < 0.7, whose Req.Test does not read $ancestors.
+      Req.Test.allow(stub, self(), fn -> GenServer.whereis(name) end)
 
       start_supervised!(
         {Source,
