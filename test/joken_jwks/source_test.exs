@@ -91,7 +91,7 @@ defmodule JokenJwks.SourceTest do
   defp kids({:ok, keys}), do: Enum.map(keys, & &1.kid)
 
   defp assert_refresh_started(reason) do
-    assert_receive {:telemetry, [:joken_jwks, :source, :refresh, :start], _, %{reason: ^reason}}
+    assert_receive {:telemetry, [:joken_jwks, :source, :refresh, :start], _, %{trigger: ^reason}}
   end
 
   ## Start-up
@@ -444,7 +444,7 @@ defmodule JokenJwks.SourceTest do
       assert_refresh_started(:manual)
 
       assert_receive {:telemetry, [:joken_jwks, :source, :refresh, :stop], %{duration: _},
-                      %{reason: :manual, outcome: :ok, key_count: 2, error: nil}}
+                      %{trigger: :manual, outcome: :ok, key_count: 2, error: nil}}
     end
 
     test "joins a refresh in flight", ctx do
@@ -525,7 +525,12 @@ defmodule JokenJwks.SourceTest do
       start(name: name, fetch: fn -> raise "boom" end, initial_fetch: :sync)
 
       assert_receive {:telemetry, [:joken_jwks, :source, :refresh, :exception], %{duration: _},
-                      %{kind: :error, reason: %RuntimeError{}, stacktrace: [_ | _]}}
+                      %{
+                        trigger: :initial,
+                        kind: :error,
+                        reason: %RuntimeError{},
+                        stacktrace: [_ | _]
+                      }}
 
       refute_received {:telemetry, [:joken_jwks, :source, :refresh, :stop], _, _}
     end
@@ -725,7 +730,7 @@ defmodule JokenJwks.SourceTest do
       sync(pid)
 
       refute_received {:telemetry, [:joken_jwks, :source, :refresh, :start], _,
-                       %{reason: :periodic}}
+                       %{trigger: :periodic}}
 
       fire(fresh)
       assert_refresh_started(:periodic)

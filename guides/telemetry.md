@@ -21,7 +21,7 @@ where noted.
 A refresh started. Emitted in the source process.
 
   * Measurements: `monotonic_time`, `system_time`.
-  * Metadata: `source`, `reason` (`:initial`, `:periodic`, `:manual`,
+  * Metadata: `source`, `trigger` (`:initial`, `:periodic`, `:manual`,
     `:unknown_kid` or `:retry`), `telemetry_span_context`.
 
 ### `[:joken_jwks, :source, :refresh, :stop]`
@@ -41,10 +41,10 @@ The fetch raised, threw or exited, or its process died. Emitted in the
 source process, instead of `:stop`.
 
   * Measurements: `monotonic_time`, `duration`.
-  * Metadata: `source`, `telemetry_span_context`, `kind`, `reason` and
-    `stacktrace`. Here `reason` is the exception's reason; the refresh's
-    reason from `:start` is not included. `stacktrace` is `[]` when the
-    fetch process died without raising, for example when it was killed.
+  * Metadata: as for `:start`, plus `kind`, `reason` (the exception's
+    reason, as in `:telemetry.span/3`) and `stacktrace`. `stacktrace` is `[]`
+    when the fetch process died without raising, for example when it was
+    killed.
 
 ### `[:joken_jwks, :source, :status]`
 
@@ -166,5 +166,5 @@ end
 ```
 
 For `Telemetry.Metrics`, the refresh and HTTP events fit `summary` or
-`distribution` metrics on `duration`, tagged by `source`, `reason` and
+`distribution` metrics on `duration`, tagged by `source`, `trigger` and
 `outcome`, or `adapter` and `status`.

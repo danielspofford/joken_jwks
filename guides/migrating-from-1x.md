@@ -155,7 +155,7 @@ raised with it, or set to `:infinity` for the 1.x behaviour:
 
 | 1.x | 2.0 |
 | --- | --- |
-| `[:joken_jwks, :default_strategy, :refetch]` | `[:joken_jwks, :source, :refresh, :start]`, with the refresh's `reason`. |
+| `[:joken_jwks, :default_strategy, :refetch]` | `[:joken_jwks, :source, :refresh, :start]`, with the refresh's `trigger`. |
 | `[:joken_jwks, :default_strategy, :signers]` | `[:joken_jwks, :source, :refresh, :stop]`, with `outcome` and `key_count`. The keys themselves are not in the metadata. |
 | `[:joken_jwks, :http_fetcher, :start \| :stop \| :exception]` | `[:joken_jwks, :http, :request, :start \| :stop \| :exception]`, with `adapter`, `url` and `status`. |
 

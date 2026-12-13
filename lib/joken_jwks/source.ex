@@ -151,7 +151,7 @@ defmodule JokenJwks.Source do
 
     * `[:joken_jwks, :source, :refresh, :start]` - a refresh started.
       Measurements: `monotonic_time`, `system_time`. Metadata: `source`,
-      `reason` (`:initial`, `:periodic`, `:manual`, `:unknown_kid` or
+      `trigger` (`:initial`, `:periodic`, `:manual`, `:unknown_kid` or
       `:retry`), `telemetry_span_context`.
 
     * `[:joken_jwks, :source, :refresh, :stop]` - a refresh ended with a
@@ -162,11 +162,10 @@ defmodule JokenJwks.Source do
 
     * `[:joken_jwks, :source, :refresh, :exception]` - the fetch raised,
       threw, exited or its process died. No `:stop` event follows.
-      Measurements: `monotonic_time`, `duration`. Metadata: `source`,
-      `telemetry_span_context`, `kind`, `reason` and `stacktrace`. Here
-      `reason` is the exception's reason, which replaces the refresh reason
-      of `:start`; `stacktrace` is `[]` when the process died without
-      raising.
+      Measurements: `monotonic_time`, `duration`. Metadata: as for `:start`,
+      plus `kind`, `reason` (the exception's reason, as in
+      `:telemetry.span/3`) and `stacktrace`, which is `[]` when the process
+      died without raising.
 
     * `[:joken_jwks, :source, :status]` - the status changed. Measurements:
       none. Metadata: `source`, `from`, `to`.
@@ -741,7 +740,7 @@ defmodule JokenJwks.Source do
     # miss during a refresh still joins it.
     :ets.delete(state.table, :cooldown)
     span = make_ref()
-    metadata = %{reason: reason, telemetry_span_context: span}
+    metadata = %{trigger: reason, telemetry_span_context: span}
 
     emit(
       state,
