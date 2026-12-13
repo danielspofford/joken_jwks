@@ -82,9 +82,19 @@ defmodule JokenJwks.MixProject do
   defp docs do
     [
       extras: [
-        "CHANGELOG.md",
-        LICENSE: [title: "License"],
-        "README.md": [title: "Overview"]
+        "README.md": [title: "Overview"],
+        "guides/sources.md": [title: "Sources"],
+        "guides/http-adapters.md": [title: "HTTP adapters"],
+        "guides/resolution.md": [title: "Resolution and certificates"],
+        "guides/testing.md": [title: "Testing"],
+        "guides/telemetry.md": [title: "Telemetry"],
+        "guides/migrating-from-1x.md": [title: "Migrating from 1.x"],
+        "guides/compatibility.md": [title: "Compatibility"],
+        "CHANGELOG.md": [title: "Changelog"],
+        LICENSE: [title: "License"]
+      ],
+      groups_for_extras: [
+        Guides: ~r{^guides/}
       ],
       source_url: @source_url,
       source_ref: "v#{@version}",

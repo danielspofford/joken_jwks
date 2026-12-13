@@ -162,8 +162,11 @@ defmodule JokenJwks.Source do
 
     * `[:joken_jwks, :source, :refresh, :exception]` - the fetch raised,
       threw, exited or its process died. No `:stop` event follows.
-      Measurements: `monotonic_time`, `duration`. Metadata: as for `:start`,
-      plus `kind`, `reason` and `stacktrace`.
+      Measurements: `monotonic_time`, `duration`. Metadata: `source`,
+      `telemetry_span_context`, `kind`, `reason` and `stacktrace`. Here
+      `reason` is the exception's reason, which replaces the refresh reason
+      of `:start`; `stacktrace` is `[]` when the process died without
+      raising.
 
     * `[:joken_jwks, :source, :status]` - the status changed. Measurements:
       none. Metadata: `source`, `from`, `to`.
