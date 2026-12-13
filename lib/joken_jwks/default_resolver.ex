@@ -41,10 +41,11 @@ defmodule JokenJwks.DefaultResolver do
   | `ES256`, `ES384`, `ES512`, `ES256K`  | `"EC"`  |
   | `EdDSA`, `Ed25519`, `Ed448`          | `"OKP"` |
 
-  A key fits a token when its `kty` is the one for the token's `alg`, its
-  own `alg` (when the key has one) equals the token's `alg`, and JOSE can
-  verify that `alg` with the key, which also rules out a curve that does not
-  belong to the algorithm (a `P-384` key for an `ES256` token, say).
+  A key fits a token when its own `alg` (when the key has one) equals the
+  token's `alg` and JOSE can verify that `alg` with the key
+  (`JOSE.JWK.verifier/1`). The second check implies the `kty` above and also
+  rules out a curve that does not belong to the algorithm (a `P-384` key for
+  an `ES256` token, say).
 
   With a `kid` in the header, only the keys with that `kid` are candidates,
   and exactly one of them must fit; several fitting keys are
@@ -103,23 +104,10 @@ defmodule JokenJwks.DefaultResolver do
 
   alias JokenJwks.{Key, Source}
 
-  @ktys %{
-    "RS256" => "RSA",
-    "RS384" => "RSA",
-    "RS512" => "RSA",
-    "PS256" => "RSA",
-    "PS384" => "RSA",
-    "PS512" => "RSA",
-    "ES256" => "EC",
-    "ES384" => "EC",
-    "ES512" => "EC",
-    "ES256K" => "EC",
-    "EdDSA" => "OKP",
-    "Ed25519" => "OKP",
-    "Ed448" => "OKP"
-  }
-
-  @algs Map.keys(@ktys)
+  # The algorithms in the table in the moduledoc. Which kty (and curve) fits
+  # each is left to JOSE.JWK.verifier/1, which lists exactly the algorithms a
+  # key can verify.
+  @algs ~w(RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA Ed25519 Ed448)
 
   @type reason ::
           :missing_alg
@@ -246,7 +234,7 @@ defmodule JokenJwks.DefaultResolver do
 
   defp fetch_alg(%{"alg" => alg}, allowed) when is_binary(alg) do
     cond do
-      not Map.has_key?(@ktys, alg) -> {:error, :alg_not_allowed}
+      alg not in @algs -> {:error, :alg_not_allowed}
       allowed != nil and alg not in allowed -> {:error, :alg_not_allowed}
       true -> {:ok, alg}
     end
@@ -321,8 +309,7 @@ defmodule JokenJwks.DefaultResolver do
   end
 
   defp fits?(%Key{} = key, alg) do
-    key.kty == Map.fetch!(@ktys, alg) and key.alg in [nil, alg] and
-      alg in JOSE.JWK.verifier(key.jwk)
+    key.alg in [nil, alg] and alg in JOSE.JWK.verifier(key.jwk)
   end
 
   ## Signers
