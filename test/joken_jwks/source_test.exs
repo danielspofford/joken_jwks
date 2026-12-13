@@ -761,6 +761,19 @@ defmodule JokenJwks.SourceTest do
       assert_receive {:DOWN, ^ref, :process, ^worker, :killed}
     end
 
+    test "the fetch process carries $callers and $ancestors like a Task" do
+      test = self()
+
+      fetch = fn ->
+        send(test, {:lineage, Process.get(:"$callers"), Process.get(:"$ancestors")})
+        {:ok, jwks([])}
+      end
+
+      {_name, pid} = start(fetch: fetch)
+      assert_receive {:lineage, [^pid], [^pid | ancestors]}
+      assert test in ancestors
+    end
+
     test "a wait with nothing in flight returns at once", ctx do
       # A lookup that saw :loading can reach the source after the first fetch
       # ended; the wait must then return instead of starting a fetch.

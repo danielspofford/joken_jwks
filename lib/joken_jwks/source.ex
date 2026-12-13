@@ -103,9 +103,15 @@ defmodule JokenJwks.Source do
   ## Refreshing
 
   A refresh runs in a separate process that the source spawns and monitors,
-  so a crashing or hanging fetch cannot take the source down. At most one
-  refresh runs at a time. Manual refreshes, lookups that miss and lookups made
-  while loading all join the refresh in flight instead of starting another.
+  so a crashing or hanging fetch cannot take the source down. Like a `Task`,
+  that process has `$callers` and `$ancestors` set to the source followed by
+  the source's own callers and ancestors, so test doubles that look up their
+  owner through them (`Req.Test`, `Mox`, `Tesla.Mock`) work from the process
+  that started the source.
+
+  At most one refresh runs at a time. Manual refreshes, lookups that miss and
+  lookups made while loading all join the refresh in flight instead of
+  starting another.
 
   After a successful refresh the next one is scheduled after
   `:refresh_interval`, or, when the fetch returned `meta.max_age`, after
@@ -553,7 +559,16 @@ defmodule JokenJwks.Source do
 
   defp start_refresh(state, reason) do
     fetch = state.fetch
-    {pid, ref} = spawn_monitor(fn -> exit({@result_tag, run_fetch(fetch)}) end)
+    callers = [self() | Process.get(:"$callers", [])]
+    ancestors = [self() | Process.get(:"$ancestors", [])]
+
+    {pid, ref} =
+      spawn_monitor(fn ->
+        Process.put(:"$callers", callers)
+        Process.put(:"$ancestors", ancestors)
+        exit({@result_tag, run_fetch(fetch)})
+      end)
+
     span = make_ref()
     metadata = %{reason: reason, telemetry_span_context: span}
 
