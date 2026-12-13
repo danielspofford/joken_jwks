@@ -166,15 +166,10 @@ defmodule JokenJwks.KeySet do
     _ -> :skip
   end
 
-  defp check_alg(jwk, alg) do
-    verifiers = JOSE.JWK.verifier(jwk)
+  defp check_alg(_jwk, nil), do: :ok
 
-    cond do
-      verifiers == [] -> :skip
-      alg == nil -> :ok
-      alg in verifiers and alg in supported_algs() -> :ok
-      true -> :skip
-    end
+  defp check_alg(jwk, alg) do
+    if alg in JOSE.JWK.verifier(jwk) and alg in supported_algs(), do: :ok, else: :skip
   end
 
   defp supported_algs do

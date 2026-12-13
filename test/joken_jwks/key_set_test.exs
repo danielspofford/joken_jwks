@@ -140,6 +140,7 @@ defmodule JokenJwks.KeySetTest do
             Map.put(rsa, "n", 123),
             Map.delete(ec, "y"),
             Map.put(ec, "x", "AA"),
+            Map.put(ec, "x", "!!not base64!!"),
             Map.put(ec, "crv", "P-999"),
             Map.put(ec, "crv", "P-384"),
             Map.delete(ed, "x"),
@@ -172,6 +173,11 @@ defmodule JokenJwks.KeySetTest do
 
     test "skips keys whose alg is unknown" do
       assert {:ok, []} = KeySet.parse(jwks([jwk(:rsa, %{"alg" => "RS999"})]))
+    end
+
+    test "skips keys that JOSE cannot load" do
+      # Passes the structural checks, but the private member is malformed.
+      assert {:ok, []} = KeySet.parse(jwks([jwk(:ed25519, %{"d" => "AA"})]))
     end
 
     test "keeps the usable keys when others are skipped" do
