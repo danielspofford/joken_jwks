@@ -362,8 +362,12 @@ defmodule JokenJwksTest do
       assert error.message =~ "expected :kidless"
     end
 
-    test "raise for certificate policies that are not implemented yet", ctx do
-      assert_invalid(ctx.token, [sources: ctx.name, certificates: :thumbprint], "later stage")
+    test "check the certificate policy", ctx do
+      assert_invalid(
+        ctx.token,
+        [sources: ctx.name, certificates: {:chain, []}],
+        "needs :trust_anchors"
+      )
     end
   end
 

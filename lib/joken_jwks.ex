@@ -31,7 +31,8 @@ defmodule JokenJwks do
     * `:sources` (required) - a source name or a list of names;
     * `:allowed_algs` - the accepted header `alg` values;
     * `:kidless` - `:single` (default) or `:any`, for tokens without a `kid`;
-    * `:certificates` - `:ignore` (default);
+    * `:certificates` - the certificate policy: `:ignore` (default),
+      `:thumbprint` or `{:chain, trust_anchors: [...]}`;
 
   or, instead of all of those:
 

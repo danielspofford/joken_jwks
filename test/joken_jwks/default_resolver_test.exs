@@ -602,12 +602,8 @@ defmodule JokenJwks.DefaultResolverTest do
       )
     end
 
-    test "only support certificates: :ignore for now", ctx do
-      for policy <- [:thumbprint, {:chain, trust_anchors: []}] do
-        assert_invalid(ctx.header, [sources: ctx.name, certificates: policy], "later stage")
-      end
-
-      for policy <- [:strict, {:chain, :nope}] do
+    test "reject an unknown :certificates policy", ctx do
+      for policy <- [:strict, {:pin, []}, nil] do
         assert_invalid(
           ctx.header,
           [sources: ctx.name, certificates: policy],

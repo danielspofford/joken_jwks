@@ -24,9 +24,9 @@ defmodule JokenJwks.DefaultResolver do
       returns every fitting key and lets the hook try each. See
       `JokenJwks` for the cost of `:any`.
 
-    * `:certificates` - certificate validation. Only `:ignore` (default) is
-      supported for now: the `x5c`, `x5t` and `x5t#S256` members are not
-      checked. Other values raise `ArgumentError`.
+    * `:certificates` - what to check of the certificates a key carries in
+      `x5c`, `x5t` and `x5t#S256`: `:ignore` (default), `:thumbprint`,
+      `{:thumbprint, opts}` or `{:chain, opts}`. See "Certificates".
 
   Invalid options raise `ArgumentError`.
 
@@ -82,6 +82,76 @@ defmodule JokenJwks.DefaultResolver do
 
   A single source is read once, with the refresh allowed.
 
+  ## Certificates
+
+  A JWK may carry an X.509 certificate chain (`x5c`, RFC 7517 section 4.7)
+  and the thumbprints of its first certificate (`x5t`, SHA-1, and
+  `x5t#S256`, SHA-256, sections 4.8 and 4.9). The `:certificates` option
+  decides how much of that is checked before a key is used:
+
+    * `:ignore` (default) - nothing is checked; the members are ignored.
+
+    * `:thumbprint` or `{:thumbprint, opts}` - a key with `x5c` is used only
+      when every `x5c` entry is a base64 (not base64url) DER certificate,
+      the first one (the leaf) holds the same public key as the JWK, and
+      `x5t` and `x5t#S256`, when present, are the leaf's thumbprints. A key
+      with `x5t` or `x5t#S256` but no `x5c` is not used: the thumbprint
+      claims a certificate that cannot be checked. Options:
+
+        * `:require` - when `true`, a key without any certificate member is
+          not used either. Defaults to `false`, which uses such keys as
+          `:ignore` would.
+
+      This proves only that the JWK and its certificate agree, not that the
+      certificate is trustworthy: anyone who can publish a key can publish
+      a self-signed certificate for it.
+
+    * `{:chain, opts}` - everything `:thumbprint` checks, and the `x5c`
+      chain must lead to one of your trust anchors, validated with
+      `:public_key.pkix_path_validation/3`: signatures, issuer names, CA
+      basic constraints, key usage for certificate signing, path length and
+      critical extensions, and the validity period of every certificate in
+      the path, the anchor included. Options:
+
+        * `:trust_anchors` (required) - a non-empty list of certificates,
+          each a DER binary or a PEM string (which may hold several
+          certificates). They are tried in order and the first one that
+          validates the chain is used.
+
+        * `:require` - when `false`, a key without any certificate member is
+          used as `:ignore` would. Defaults to `true`, so only keys with a
+          chain to an anchor are used.
+
+        * `:now` - the time to check validity periods at: a `DateTime`, or
+          a zero-arity function returning one. Defaults to
+          `&DateTime.utc_now/0`. Meant for tests.
+
+      The `x5c` entries are leaf first, each certified by the next
+      (RFC 7517). The path for an anchor runs from the leaf to the first
+      entry the anchor issued, or to the entry before the anchor itself when
+      `x5c` includes it; any entries after that are ignored (they are often
+      the root, or cross-signatures). A leaf that is itself an anchor is
+      trusted directly, within its validity period. Revocation (CRLs, OCSP)
+      and the leaf's key usage and extended key usage are not checked.
+
+  A key that fails its policy is not used. With several keys, the policy
+  applies after the `alg` matching above: a source that has keys fitting the
+  token, none of which pass the policy, decides with `:certificate_invalid`,
+  and later sources are not consulted. Fitting keys that fail are dropped,
+  so when one fitting key passes it resolves (and when several pass they are
+  still `:ambiguous_key` with `kidless: :single`).
+
+  The certificates of a key are decoded and checked against the JWK once,
+  when the source parses the document (see the `:certificates` field of
+  `JokenJwks.Key`), so `:thumbprint` costs nothing per token. Chain
+  validation is done once per key and set of trust anchors and memoized in
+  the source's table until the key leaves the source; per token only the
+  current time is compared with the chain's validity periods. Sources that
+  are not addressed by the name they were started with (a pid, or a
+  `{:global, term}` source on another node) do not memoize, so the chain is
+  validated for every token. The trust anchors are decoded on every
+  resolution, like the other options; that is a few microseconds each.
+
   ## Errors
 
     * `:missing_alg` - the header has no `alg`, or it is not a string.
@@ -92,6 +162,8 @@ defmodule JokenJwks.DefaultResolver do
     * `:incompatible_key` - there are candidates, but none fits the `alg`;
       or the fitting key's algorithm is not supported by Joken (`ES256K`).
     * `:ambiguous_key` - several keys fit and the token does not say which.
+    * `:certificate_invalid` - keys fit the token, but none passes the
+      `:certificates` policy.
     * `:jwks_not_ready` - no key was found and at least one source has no
       keys yet (still loading after its first fetch failed, its keys outlived
       `:max_age`, or it is not running).
@@ -102,7 +174,7 @@ defmodule JokenJwks.DefaultResolver do
 
   @behaviour JokenJwks.Resolver
 
-  alias JokenJwks.{Key, Source}
+  alias JokenJwks.{Certificates, Key, Source}
 
   # The algorithms in the table in the moduledoc. Which kty (and curve) fits
   # each is left to JOSE.JWK.verifier/1, which lists exactly the algorithms a
@@ -116,6 +188,7 @@ defmodule JokenJwks.DefaultResolver do
           | :incompatible_key
           | :ambiguous_key
           | :jwks_not_ready
+          | :certificate_invalid
 
   @doc """
   Resolves the signer for a decoded protected header. See the moduledoc.
@@ -128,7 +201,7 @@ defmodule JokenJwks.DefaultResolver do
 
     with {:ok, alg} <- fetch_alg(header, opts.allowed_algs),
          {:ok, kid} <- fetch_kid(header),
-         {:ok, keys} <- find(opts.sources, kid, alg),
+         {:ok, keys} <- find(opts.sources, kid, alg, opts.certificates),
          :ok <- check_joken(alg) do
       select(keys, alg, kid, opts.kidless)
     end
@@ -213,22 +286,7 @@ defmodule JokenJwks.DefaultResolver do
           "expected :allowed_algs to be nil or a non-empty list of algorithms, got: #{inspect(other)}"
   end
 
-  defp certificates!(:ignore), do: :ignore
-
-  defp certificates!(:thumbprint), do: not_yet!(:thumbprint)
-  defp certificates!({:chain, opts} = policy) when is_list(opts), do: not_yet!(policy)
-
-  defp certificates!(other) do
-    raise ArgumentError,
-          "expected :certificates to be :ignore, :thumbprint or {:chain, opts}, " <>
-            "got: #{inspect(other)}"
-  end
-
-  defp not_yet!(policy) do
-    raise ArgumentError,
-          "certificates: #{inspect(policy)} is not supported yet; certificate validation " <>
-            "arrives in a later stage of joken_jwks 2.0. Use certificates: :ignore"
-  end
+  defp certificates!(policy), do: Certificates.policy!(policy)
 
   ## Header
 
@@ -252,49 +310,63 @@ defmodule JokenJwks.DefaultResolver do
 
   ## Sources
 
-  defp find(sources, kid, alg) do
+  defp find(sources, kid, alg, policy) do
     first = if match?([_], sources), do: [], else: [refresh: false]
+    match = %{kid: kid, alg: alg, policy: policy}
 
-    with {:none, outcomes} <- scan(sources, kid, alg, first),
-         {:none, outcomes} <- rescan(outcomes, first, kid, alg) do
+    with {:none, outcomes} <- scan(sources, match, first),
+         {:none, outcomes} <- rescan(outcomes, first, match) do
       {:error, none_error(outcomes)}
     else
       {:found, keys} -> {:ok, keys}
+      {:decided, reason} -> {:error, reason}
     end
   end
 
   # Looks the sources up in order; the first with fitting keys decides.
-  defp scan(sources, kid, alg, lookup_opts) do
+  defp scan(sources, match, lookup_opts) do
     Enum.reduce_while(sources, {:none, []}, fn source, {:none, outcomes} ->
-      case outcome(source, kid, alg, lookup_opts) do
-        {:found, keys} -> {:halt, {:found, keys}}
+      case outcome(source, match, lookup_opts) do
+        {:found, _keys} = found -> {:halt, found}
+        {:decided, _reason} = decided -> {:halt, decided}
         outcome -> {:cont, {:none, outcomes ++ [{source, outcome}]}}
       end
     end)
   end
 
   # A single source was already read with the refresh allowed.
-  defp rescan(outcomes, [], _kid, _alg), do: {:none, outcomes}
+  defp rescan(outcomes, [], _match), do: {:none, outcomes}
 
-  defp rescan(outcomes, _first, kid, alg) do
+  defp rescan(outcomes, _first, match) do
     {settled, again} = Enum.split_with(outcomes, fn {_, outcome} -> outcome == :incompatible end)
 
-    case scan(Enum.map(again, &elem(&1, 0)), kid, alg, []) do
-      {:found, keys} -> {:found, keys}
+    case scan(Enum.map(again, &elem(&1, 0)), match, []) do
       {:none, more} -> {:none, settled ++ more}
+      decision -> decision
     end
   end
 
-  defp outcome(source, kid, alg, lookup_opts) do
-    case Source.lookup(source, kid, lookup_opts) do
+  # Keys that fit the alg but fail the certificate policy are dropped; when
+  # every fitting key fails, the source still decides.
+  defp outcome(source, match, lookup_opts) do
+    case Source.lookup(source, match.kid, lookup_opts) do
       {:ok, keys} ->
-        case Enum.filter(keys, &fits?(&1, alg)) do
+        case Enum.filter(keys, &fits?(&1, match.alg)) do
           [] -> :incompatible
-          fitting -> {:found, fitting}
+          fitting -> certify(fitting, match.policy, source)
         end
 
       other ->
         other
+    end
+  end
+
+  defp certify(keys, :ignore, _source), do: {:found, keys}
+
+  defp certify(keys, policy, source) do
+    case Enum.filter(keys, &(Certificates.check(&1, policy, source) == :ok)) do
+      [] -> {:decided, :certificate_invalid}
+      usable -> {:found, usable}
     end
   end
 
