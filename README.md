@@ -1,77 +1,106 @@
 # Joken JWKS
 
-[![CI](https://github.com/joken-elixir/joken/actions/workflows/ci.yml/badge.svg)](https://github.com/joken-elixir/joken_jwks/actions/workflows/ci.yml)
+[![CI](https://github.com/joken-elixir/joken_jwks/actions/workflows/ci.yaml/badge.svg)](https://github.com/joken-elixir/joken_jwks/actions/workflows/ci.yaml)
 [![Module Version](https://img.shields.io/hexpm/v/joken_jwks.svg)](https://hex.pm/packages/joken_jwks)
 [![Hex Docs](https://img.shields.io/badge/hex-docs-lightgreen.svg)](https://hexdocs.pm/joken_jwks/)
 [![Total Download](https://img.shields.io/hexpm/dt/joken_jwks.svg)](https://hex.pm/packages/joken_jwks)
 [![License](https://img.shields.io/hexpm/l/joken_jwks.svg)](https://github.com/joken-elixir/joken_jwks/blob/master/LICENSE)
 [![Last Updated](https://img.shields.io/github/last-commit/joken-elixir/joken_jwks.svg)](https://github.com/joken-elixir/joken_jwks/commits/master)
 
-A `Joken.Hooks` implementation that builds a signer out of a JWKS url for verification.
+Verifies [Joken](https://hexdocs.pm/joken) tokens with the public keys an
+identity provider publishes as a JWKS (JSON Web Key Set, RFC 7517), such as
+`https://www.googleapis.com/oauth2/v3/certs`.
 
-## Usage
+The library has two parts:
 
-Please see our [documentation](https://hexdocs.pm/joken_jwks/) for usage.
+  * `JokenJwks.Source`, a process you start in your supervision tree, one per
+    JWKS. It fetches the key set, caches it in ETS and keeps it fresh: on a
+    schedule, as the HTTP cache headers allow, and when a token names a key
+    it does not know yet.
+  * `JokenJwks`, a `Joken.Hooks` implementation that picks the key for each
+    token from its header (`alg` and `kid`) and hands Joken the signer.
+
+Tokens without a `kid`, several keys sharing a `kid`, several sources, sources
+started at runtime and X.509 certificate checks (`x5c`, `x5t`) are supported.
+The library starts no processes of its own.
 
 ## Installation
+
+The library has no default HTTP client. Add it together with the client you
+want the sources to use, either Req:
 
 ```elixir
 def deps do
   [
-    {:joken_jwks, "~> 1.8.0"}
+    {:joken_jwks, "~> 2.0"},
+    {:req, "~> 0.7"}
   ]
 end
 ```
 
-# JWKS (JSON Web Key Set)
+or Tesla, with hackney (the Tesla adapter used unless you configure another
+one):
 
-When using JWTs for digital signing we need a key to sign and verify the contents of the token. Many times the part that is doing signature verification is the same that does the signing and so, it possesses both the private and public key. Other times, this is not the case.
+```elixir
+def deps do
+  [
+    {:joken_jwks, "~> 2.0"},
+    {:tesla, "~> 1.18"},
+    {:hackney, "~> 4.0"}
+  ]
+end
+```
 
-When using an authentication server that is different than the "business" server, the later has no control about the keys being used to authenticate a request. On these cases, the authentication server publishes its own public key so that anyone can validate tokens that it has generated before with the matching private key.
+A source can also fetch with a function of your own, in which case neither
+is needed. See [Compatibility](guides/compatibility.md) for the supported
+versions.
 
-This scenario is common on delegated authentication as mentioned. One specification that uses this approach is OAuth2 with OpenID Connect. The auth server has a public configuration endpoint where there is plenty information about how to connect with the server. One such information is the JWKS (JSON Web Key Set): a list of public keys the server uses to generate signed tokens.
+## Usage
 
-Example of well known JWKS URIs:
+Start a source in your application's supervision tree:
 
-- Google: https://www.googleapis.com/oauth2/v3/certs
-- Microsoft: https://login.microsoftonline.com/common/discovery/keys
+```elixir
+children = [
+  {JokenJwks.Source,
+   name: MyApp.GoogleKeys,
+   http: {JokenJwks.HTTP.Req, url: "https://www.googleapis.com/oauth2/v3/certs"}}
+]
 
-## Joken JWKS hook
+Supervisor.start_link(children, strategy: :one_for_one)
+```
 
-If your server is using Joken 2 to validate tokens, then you can use this hook to retrieve the list of signers from a JWKS URI. This is how it happens:
+and add the hook to your token configuration:
 
-1. Build you token configuration (either with `use Joken.Config` or directly)
-2. Initialize your fetching strategy
-3. Pass this hook to your verify call:
-   - If you are using `Joken.Config` then it's just a matter of `add_hook(JokenJwks, strategy: <<YOUR STRATEGY>>)`
-   - If you are calling `Joken.verify_*` directly, you can pass the hook as a last parameter
+```elixir
+defmodule MyApp.Token do
+  use Joken.Config
 
-**Remember** that there can't be a default signer otherwise it will have precedence over this!
+  add_hook(JokenJwks, sources: MyApp.GoogleKeys)
 
-## Architecture
+  @impl Joken.Config
+  def token_config do
+    default_claims(iss: "https://accounts.google.com", aud: "my-client-id")
+  end
+end
 
-This hook will call the behaviour `JokenJwks.SignerMatchstrategy` for every token. It is the implementation job to decide how to choose a signer for the token.
+{:ok, claims} = MyApp.Token.verify_and_validate(token)
+```
 
-The only occasion where this will not call the behaviour is if the given token is not properly formed nor it contains a "kid" claim on its header. JWKS mandates this claim so that we know which key to use for verifying.
+The hook replaces any signer Joken was given with the one it resolves from
+the token's header, so the token configuration needs no signer of its own.
 
-A very naive approach of implementing the callback would be to fetch signers upon startup and then re-fetching every time a token kid does not match with the loaded cache.
+## Guides
 
-This could potentially open an attack vector for massively hitting the authentication server. Of course, the auth server JWKS url is public and an attacker could just hit it directly, but it is wise to have some defense mechanism in place when developing your strategy.
-
-## Default Strategy Template
-
-`JokenJwks` comes with a smart enough implementation that uses a time window approach for re-fetching signers. By default, it polls the cache state every minute to see if a bad kid was attempted. If so, it re-fetches the cache. So, it will fetch JWKS once every minute tops.
-
-## Interpretation of the JWKS RFC
-
-Since the JWKS specification is just that, a specification, many servers might disagree on how to implement this. For example, Google specifies the "alg" claim on every key instance. Microsoft does not. Therefore we assume some interpretations:
-
-- Every key must have a "kid" (even if there is only one key)
-- We skip keys that are used for encryption (which have a field "use" with value "enc")
-- We skip keys that have JWE algs or unsupported JWS algorithms
-- If no "alg" claim is provided, then the user must pass the option "explicit_alg"
-
-That's it for now :)
+  * [Sources](guides/sources.md): fetching, refreshing, statuses, dynamic and
+    multiple sources.
+  * [HTTP adapters](guides/http-adapters.md): Req, Tesla and writing your own.
+  * [Resolution and certificates](guides/resolution.md): how a token's key is
+    chosen, and the certificate policies.
+  * [Testing](guides/testing.md): stubbing the JWKS in your tests.
+  * [Telemetry](guides/telemetry.md): every event the library emits.
+  * [Migrating from 1.x](guides/migrating-from-1x.md).
+  * [Compatibility](guides/compatibility.md): Elixir, OTP and dependency
+    versions.
 
 ## Copyright and License
 
