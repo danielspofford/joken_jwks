@@ -27,12 +27,18 @@ defmodule JokenJwks.KeySet do
     * `"x5c"` is present but not a list of strings, or `"x5t"` or `"x5t#S256"`
       is present but not a string.
 
+  A key whose certificate members (`"x5c"`, `"x5t"`, `"x5t#S256"`) do not
+  match it is kept; the check's result is in `JokenJwks.Key`'s
+  `:certificates` field, and the resolver's `:certificates` policy decides
+  whether the key is used. Certificates are decoded and checked here, once
+  per key, rather than for every token.
+
   Keys without a `"kid"` are kept with `kid: nil`. Several keys may share a
   `"kid"`; they are all kept in document order and the resolver tells them
   apart by `kty` and `alg`.
   """
 
-  alias JokenJwks.Key
+  alias JokenJwks.{Certificates, Key}
 
   # Curve name => {JWS alg JOSE must support for the curve, coordinate size}
   @ec_curves %{
@@ -82,6 +88,7 @@ defmodule JokenJwks.KeySet do
          x5c: x5c,
          x5t: x5t,
          x5t_s256: x5t_s256,
+         certificates: Certificates.bind(x5c, x5t, x5t_s256, jwk),
          raw: map
        }}
     end

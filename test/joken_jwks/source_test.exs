@@ -777,6 +777,10 @@ defmodule JokenJwks.SourceTest do
       assert :persistent_term.get({Source, name}, nil) != nil
       assert Source.lookup(name, "a") == :unready
       assert Source.status(name) == :unready
+
+      # Certificate memo reads and writes find no table either.
+      assert Source.cached(name, {:chain, "chain", "policy"}) == :error
+      assert Source.cache(name, {:chain, "chain", "policy"}, :result) == :ok
     end
 
     test "stopping the source kills a refresh in flight" do

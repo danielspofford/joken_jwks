@@ -317,6 +317,36 @@ defmodule JokenJwks.Source do
   @spec ready?(source()) :: boolean()
   def ready?(source), do: status(source) in @ready
 
+  @doc false
+  # Reads a certificate check result memoized by JokenJwks.Certificates.
+  # Only local sources (those whose table is in :persistent_term) memoize.
+  @spec cached(source(), {:chain, binary(), binary()}) :: {:ok, term()} | :error
+  def cached(source, {:chain, _, _} = entry) do
+    with {:ok, table} <- local_table(source),
+         [{_, result}] <- safe_lookup(table, entry) do
+      {:ok, result}
+    else
+      _ -> :error
+    end
+  end
+
+  @doc false
+  # Asks a local source to memoize a certificate check result. The source
+  # keeps it only while it holds a key with that certificate chain.
+  @spec cache(source(), {:chain, binary(), binary()}, term()) :: :ok
+  def cache(source, {:chain, _, _} = entry, result) do
+    case local_table(source) do
+      {:ok, _table} -> GenServer.cast(source, {:cache, entry, result})
+      :error -> :ok
+    end
+  end
+
+  defp safe_lookup(table, entry) do
+    :ets.lookup(table, entry)
+  rescue
+    ArgumentError -> []
+  end
+
   defp read_after(source, reason, entry, opts) do
     _ = request(source, reason, opts[:timeout])
 
@@ -498,6 +528,7 @@ defmodule JokenJwks.Source do
       opts: Map.new(opts),
       status: :loading,
       kids: [],
+      chains: MapSet.new(),
       refresh: nil,
       timers: %{},
       failures: 0
@@ -540,6 +571,12 @@ defmodule JokenJwks.Source do
       true ->
         {:noreply, state |> start_refresh(reason) |> add_waiter(from)}
     end
+  end
+
+  @impl true
+  def handle_cast({:cache, {:chain, chain, _policy} = entry, result}, state) do
+    if MapSet.member?(state.chains, chain), do: :ets.insert(state.table, {entry, result})
+    {:noreply, state}
   end
 
   @impl true
@@ -597,7 +634,8 @@ defmodule JokenJwks.Source do
     state = set_status(state, :unready)
     Enum.each(state.kids, &:ets.delete(state.table, {:kid, &1}))
     :ets.delete(state.table, :all)
-    %{state | kids: []}
+    :ets.match_delete(state.table, {{:chain, :_, :_}, :_})
+    %{state | kids: [], chains: MapSet.new()}
   end
 
   ## Refresh lifecycle
@@ -739,7 +777,16 @@ defmodule JokenJwks.Source do
 
     Enum.each(state.kids -- kids, &:ets.delete(state.table, {:kid, &1}))
 
-    state = %{state | kids: kids, failures: 0}
+    # Memoized certificate checks outlive a refresh only for chains still
+    # published.
+    chains = for %Key{certificates: {:ok, %{id: id}}} <- keys, into: MapSet.new(), do: id
+
+    Enum.each(
+      MapSet.difference(state.chains, chains),
+      &:ets.match_delete(state.table, {{:chain, &1, :_}, :_})
+    )
+
+    state = %{state | kids: kids, chains: chains, failures: 0}
     state = set_status(state, :ready)
     state = schedule(state, :refresh, next_interval(state.opts, max_age))
 
