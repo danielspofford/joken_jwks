@@ -132,3 +132,37 @@ jobs:
         if: ${{ matrix.lint }}
         env:
           MIX_ENV: test
+
+  compile_without_optional_deps:
+    name: Compile without optional dependencies
+
+    needs: check_duplicate_runs
+    if: ${{ needs.check_duplicate_runs.outputs.should_skip != 'true' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and the newest toolchain of the test matrix.
+        include:
+          - elixir: "1.16"
+            otp: "26"
+          - elixir: "1.20"
+            otp: "29"
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+
+      # A scratch project that depends only on joken, jose, telemetry and
+      # this checkout, so req, tesla and hackney are absent. The test suite
+      # only simulates that (test/joken_jwks/http/missing_test.exs).
+      - name: Compile in a project without req, tesla and hackney
+        run: .github/scripts/compile-without-optional-deps.sh . "$RUNNER_TEMP/scratch"
