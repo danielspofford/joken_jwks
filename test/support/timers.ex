@@ -14,6 +14,13 @@ defmodule JokenJwks.Timers do
     if timer_kind == kind, do: {dest, message, delay}, else: next_timer(kind)
   end
 
-  @doc "Fires a timer returned by `next_timer/1`."
-  def fire({dest, message, _delay}), do: send(dest, message)
+  @doc """
+  Fires a timer returned by `next_timer/1`, and returns once the source has
+  handled it (lookups read state the source writes to its table).
+  """
+  def fire({dest, message, _delay}) do
+    send(dest, message)
+    _ = :sys.get_state(dest)
+    :ok
+  end
 end

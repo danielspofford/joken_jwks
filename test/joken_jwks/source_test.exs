@@ -362,6 +362,71 @@ defmodule JokenJwks.SourceTest do
       assert :ok = Task.await(refresh)
       assert {:ok, _} = Task.await(lookup)
     end
+
+    test "a lookup within the cooldown does not call the source", ctx do
+      {name, pid} = start(fetch: gated_fetch(), unknown_kid_cooldown: 5_000)
+      TelemetryHelper.attach(name)
+      respond({:ok, jwks([ctx.a])})
+      sync(pid)
+
+      task = Task.async(fn -> Source.lookup(name, "b") end)
+      respond({:ok, jwks([ctx.a])})
+      assert Task.await(task) == :miss
+
+      # A call to the suspended source would time out.
+      :ok = :sys.suspend(pid)
+      assert Source.lookup(name, "b", timeout: 100) == :miss
+
+      assert_received {:telemetry, [:joken_jwks, :source, :refresh_skipped], _,
+                       %{source: ^name, reason: :cooldown}}
+
+      :ok = :sys.resume(pid)
+
+      # A refresh within the cooldown leaves it in force once it ends.
+      refresh = Task.async(fn -> Source.refresh(name) end)
+      respond({:ok, jwks([ctx.a])})
+      assert Task.await(refresh) == :ok
+      :ok = :sys.suspend(pid)
+      assert Source.lookup(name, "c", timeout: 100) == :miss
+
+      assert_received {:telemetry, [:joken_jwks, :source, :refresh_skipped], _,
+                       %{source: ^name, reason: :cooldown}}
+
+      :ok = :sys.resume(pid)
+      refute_received {:fetch, _}
+    end
+
+    test "a pid source applies the cooldown in the source process", ctx do
+      {name, pid} = start(fetch: gated_fetch(), unknown_kid_cooldown: 5_000)
+      TelemetryHelper.attach(name)
+      respond({:ok, jwks([ctx.a])})
+      sync(pid)
+
+      task = Task.async(fn -> Source.lookup(pid, "b") end)
+      respond({:ok, jwks([ctx.a])})
+      assert Task.await(task) == :miss
+
+      assert Source.lookup(pid, "b") == :miss
+
+      assert_received {:telemetry, [:joken_jwks, :source, :refresh_skipped], _,
+                       %{source: ^name, reason: :cooldown}}
+
+      refute_received {:fetch, _}
+    end
+
+    test "do not fetch for a kid that another refresh added meanwhile", ctx do
+      {name, pid} = start(fetch: gated_fetch(), unknown_kid_cooldown: 0)
+      respond({:ok, jwks([ctx.a])})
+      sync(pid)
+
+      refresh = Task.async(fn -> Source.refresh(name) end)
+      respond({:ok, jwks([ctx.a, ctx.b])})
+      assert Task.await(refresh) == :ok
+
+      # The call a lookup of "b" makes when it read the table before that refresh.
+      assert GenServer.call(pid, {:refresh, {:unknown_kid, {:kid, "b"}}}) == :ok
+      assert :sys.get_state(pid).refresh == nil
+    end
   end
 
   ## Refreshing
@@ -685,7 +750,7 @@ defmodule JokenJwks.SourceTest do
 
   describe "max_age" do
     test "discards keys that outlive max_age", ctx do
-      {name, pid} = start(fetch: gated_fetch(), max_age: 5_000)
+      {name, pid} = start(fetch: gated_fetch(), max_age: 5_000, refresh_interval: 1_000)
       TelemetryHelper.attach(name)
       respond({:ok, jwks([ctx.a, ctx.nokid])})
       sync(pid)
@@ -730,6 +795,15 @@ defmodule JokenJwks.SourceTest do
   ## Process structure
 
   describe "process structure" do
+    test "a killed source takes its fetch down" do
+      {_name, pid} = start(fetch: gated_fetch())
+      assert_receive {:fetch, worker}
+      ref = Process.monitor(worker)
+
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^worker, :killed}
+    end
+
     test "a restarted source gets a fresh table and no collision (#40)", ctx do
       name = unique_name()
 
@@ -881,8 +955,12 @@ defmodule JokenJwks.SourceTest do
 
     test "supports global names", ctx do
       name = {:global, {__MODULE__, System.unique_integer()}}
-      start(name: name, fetch: static(jwks([ctx.a])), initial_fetch: :sync)
-      assert {:ok, _} = Source.lookup(name, "a")
+      {_, pid} = start(name: name, fetch: static(jwks([ctx.a])), initial_fetch: :sync)
+
+      # A local global source is read from its table, not through a call.
+      :ok = :sys.suspend(pid)
+      assert {:ok, _} = Source.lookup(name, "a", timeout: 100)
+      :ok = :sys.resume(pid)
     end
 
     test "several sources fit in one supervisor", ctx do

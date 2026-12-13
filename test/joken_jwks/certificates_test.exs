@@ -509,7 +509,7 @@ defmodule JokenJwks.CertificatesTest do
     end
 
     test "are dropped with the keys at max_age", ctx do
-      source = start_source([public(ctx.ec)], max_age: 1_000)
+      source = start_source([public(ctx.ec)], max_age: 1_000, refresh_interval: 500)
       key = source_key(source)
       policy = chain([ctx.ec.root])
 

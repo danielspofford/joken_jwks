@@ -153,6 +153,31 @@ defmodule JokenJwks.SourceOptionsTest do
     end
   end
 
+  test "requires max_age to be greater than refresh_interval" do
+    for opts <- [
+          [max_age: 1_000, refresh_interval: 1_000],
+          [max_age: 999, refresh_interval: 1_000],
+          [refresh_interval: :timer.hours(25)]
+        ] do
+      assert_raise ArgumentError,
+                   ~r/expected :max_age \(\d+\) to be greater than :refresh_interval/,
+                   fn ->
+                     Source.child_spec([name: :x, fetch: @fetch] ++ opts)
+                   end
+    end
+
+    assert %{} =
+             Source.child_spec(name: :x, fetch: @fetch, max_age: 1_001, refresh_interval: 1_000)
+
+    assert %{} =
+             Source.child_spec(
+               name: :x,
+               fetch: @fetch,
+               max_age: :infinity,
+               refresh_interval: :timer.hours(48)
+             )
+  end
+
   test "child_spec/1 validates and uses the name in the id" do
     spec = Source.child_spec(name: {:global, :abc}, fetch: @fetch)
     assert spec.id == {Source, {:global, :abc}}

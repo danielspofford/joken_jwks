@@ -54,7 +54,8 @@ defmodule JokenJwks.Source do
       failed refresh. Defaults to 10 seconds.
 
     * `:max_age` - milliseconds after the last successful refresh at which the
-      keys are discarded, or `:infinity`. Defaults to 24 hours.
+      keys are discarded, or `:infinity`. It must be greater than
+      `:refresh_interval`. Defaults to 24 hours.
 
     * `:unknown_kid_cooldown` - the shortest time between two refreshes
       triggered by lookups of unknown kids. `0` disables the cooldown.
@@ -139,7 +140,10 @@ defmodule JokenJwks.Source do
   `:unknown_kid`, waits for it and reads again once. Such refreshes start at
   most once per `:unknown_kid_cooldown`; within the cooldown the lookup
   returns `:miss` without fetching (it still joins a refresh already in
-  flight).
+  flight). Outside a refresh, a lookup within the cooldown reads that from
+  the table and does not call the source process. A refresh for an unknown
+  kid that another refresh has added since the lookup read the table does
+  not fetch again.
 
   ## Telemetry
 
@@ -267,7 +271,7 @@ defmodule JokenJwks.Source do
           {:ok, keys}
 
         {status, _} when status in @ready and refresh? ->
-          read_after(source, :unknown_kid, entry, opts)
+          unknown(source, entry, opts)
 
         {status, _} when status in @ready ->
           :miss
@@ -348,6 +352,30 @@ defmodule JokenJwks.Source do
     :ets.lookup(table, entry)
   rescue
     ArgumentError -> []
+  end
+
+  # Within the cooldown a local lookup answers from the table, so a flood of
+  # tokens with unknown kids never queues calls on the source process.
+  defp unknown(source, entry, opts) do
+    if cooling_down?(source) do
+      :telemetry.execute([:joken_jwks, :source, :refresh_skipped], %{}, %{
+        source: source,
+        reason: :cooldown
+      })
+
+      :miss
+    else
+      read_after(source, {:unknown_kid, entry}, entry, opts)
+    end
+  end
+
+  defp cooling_down?(source) do
+    case local_table(source) do
+      {:ok, table} -> :ets.member(table, :cooldown)
+      :error -> false
+    end
+  rescue
+    ArgumentError -> false
   end
 
   defp read_after(source, reason, entry, opts) do
@@ -434,11 +462,26 @@ defmodule JokenJwks.Source do
       "a positive integer or :infinity"
     )
 
+    check_max_age!(opts)
     check!(opts, :unknown_kid_cooldown, &non_neg_integer?/1, "a non-negative integer")
     check!(opts, :fetch_timeout, &pos_integer?/1, "a positive integer")
     check!(opts, :initial_fetch, &(&1 in [:async, :sync]), ":async or :sync")
     check!(opts, :timer, &valid_timer?/1, "nil or {module, arg}")
     opts
+  end
+
+  # Keys that expire before the next scheduled refresh leave the source without
+  # keys for the rest of every interval, because an :unready source refreshes
+  # only on its schedule.
+  defp check_max_age!(opts) do
+    max_age = Keyword.fetch!(opts, :max_age)
+    interval = Keyword.fetch!(opts, :refresh_interval)
+
+    if max_age != :infinity and max_age <= interval do
+      raise ArgumentError,
+            "expected :max_age (#{max_age}) to be greater than :refresh_interval " <>
+              "(#{interval}), so keys outlive the next scheduled refresh"
+    end
   end
 
   defp check!(opts, key, valid?, expected) do
@@ -577,6 +620,15 @@ defmodule JokenJwks.Source do
     {:reply, snapshot, state}
   end
 
+  # A lookup missed its kid. Another refresh may have added it since the lookup
+  # read the table; then no new fetch is needed.
+  def handle_call({:refresh, {:unknown_kid, entry}}, from, state) do
+    case read_table(state.table, entry) do
+      {:ok, {status, [_ | _]}} when status in @ready -> {:reply, :ok, state}
+      _ -> handle_call({:refresh, :unknown_kid}, from, state)
+    end
+  end
+
   def handle_call({:refresh, reason}, from, state) do
     cond do
       state.refresh != nil ->
@@ -644,7 +696,10 @@ defmodule JokenJwks.Source do
 
   defp timer_fired(:fetch_timeout, state), do: timeout_refresh(state)
 
-  defp timer_fired(:cooldown, state), do: state
+  defp timer_fired(:cooldown, state) do
+    :ets.delete(state.table, :cooldown)
+    state
+  end
 
   defp timer_fired(:expire, state) do
     Logger.warning(
@@ -666,13 +721,22 @@ defmodule JokenJwks.Source do
     callers = [self() | Process.get(:"$callers", [])]
     ancestors = [self() | Process.get(:"$ancestors", [])]
 
+    # Linked as well as monitored: the source traps exits, so a crashed fetch
+    # only sends it a message, while a source that is killed takes the fetch
+    # down with it.
     {pid, ref} =
-      spawn_monitor(fn ->
-        Process.put(:"$callers", callers)
-        Process.put(:"$ancestors", ancestors)
-        exit({@result_tag, run_fetch(fetch)})
-      end)
+      :erlang.spawn_opt(
+        fn ->
+          Process.put(:"$callers", callers)
+          Process.put(:"$ancestors", ancestors)
+          exit({@result_tag, run_fetch(fetch)})
+        end,
+        [:link, :monitor]
+      )
 
+    # Lookups skip the source process only while no refresh is in flight, so a
+    # miss during a refresh still joins it.
+    :ets.delete(state.table, :cooldown)
     span = make_ref()
     metadata = %{reason: reason, telemetry_span_context: span}
 
@@ -779,6 +843,7 @@ defmodule JokenJwks.Source do
           {{:error, {:crash, kind, reason}}, fail(state, {:crash, kind, reason})}
       end
 
+    if Map.has_key?(state.timers, :cooldown), do: :ets.insert(state.table, {:cooldown, true})
     Enum.each(refresh.waiters, &GenServer.reply(&1, reply))
     state
   end
