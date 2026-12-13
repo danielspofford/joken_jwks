@@ -5,7 +5,7 @@ if Code.ensure_loaded?(Tesla) do
 
     Needs Tesla 1.18.3 or later in your dependencies, for example
     `{:tesla, "~> 1.18"}`, and the HTTP client behind the Tesla adapter you
-    use (hackney 4.0.2 or later for the default, see below).
+    choose (see below).
 
         {JokenJwks.Source,
          name: MyApp.Keys,
@@ -24,19 +24,14 @@ if Code.ensure_loaded?(Tesla) do
 
     ## Choosing the Tesla adapter
 
-    The adapter is, in order of preference:
-
-      1. the `:tesla_adapter` option;
-      2. the global `config :tesla, adapter: ...`;
-      3. `Tesla.Adapter.Hackney`, which needs `{:hackney, ...}` in your
-         dependencies.
-
-    Tesla's own default, `Tesla.Adapter.Httpc`, is never used implicitly. To
-    use it, pass it as `:tesla_adapter`.
+    The adapter is the `:tesla_adapter` option or, without it, the global
+    `config :tesla, adapter: ...`. There is no default: Tesla's own,
+    `Tesla.Adapter.Httpc`, is never used implicitly. To use it, pass it as
+    `:tesla_adapter`.
 
     The source checks this when it starts (see `c:JokenJwks.HTTP.validate/1`):
-    it fails to start when neither option nor config names an adapter and
-    `:hackney` is not a dependency, when the adapter is a module that is not
+    it fails to start when neither option nor config names an adapter, when
+    the adapter is a module that is not
     available (for example `Tesla.Adapter.Finch` without `:finch`), or when
     `:middleware` is not a list. Should the configured adapter disappear
     later (`config :tesla, adapter:` deleted at runtime), each fetch fails
@@ -45,8 +40,8 @@ if Code.ensure_loaded?(Tesla) do
 
     @behaviour JokenJwks.HTTP
 
-    @no_adapter "JokenJwks.HTTP.Tesla found no Tesla adapter: pass :tesla_adapter, " <>
-                  "set `config :tesla, adapter: ...` or add {:hackney, \"~> 4.0\"} to your deps"
+    @no_adapter "JokenJwks.HTTP.Tesla found no Tesla adapter: pass :tesla_adapter " <>
+                  "or set `config :tesla, adapter: ...`"
 
     @impl true
     def request(method, url, headers, body, adapter_opts) do
@@ -68,14 +63,11 @@ if Code.ensure_loaded?(Tesla) do
 
     @doc false
     # The Tesla adapter for `adapter_opts`; see "Choosing the Tesla adapter".
-    # `default` is the last resort, a parameter only so tests can make it
-    # unavailable.
-    @spec adapter(keyword(), module()) :: {:ok, Tesla.Client.adapter()} | {:error, String.t()}
-    def adapter(adapter_opts, default \\ Tesla.Adapter.Hackney) do
+    @spec adapter(keyword()) :: {:ok, Tesla.Client.adapter()} | {:error, String.t()}
+    def adapter(adapter_opts) do
       cond do
         adapter = Keyword.get(adapter_opts, :tesla_adapter) -> {:ok, adapter}
         adapter = Application.get_env(:tesla, :adapter) -> {:ok, adapter}
-        Code.ensure_loaded?(default) -> {:ok, default}
         true -> {:error, @no_adapter}
       end
     end

@@ -256,20 +256,16 @@ defmodule JokenJwks.HTTP.TeslaAdapterSelectionTest do
                  end
   end
 
-  test "then Tesla.Adapter.Hackney, never Tesla's httpc default" do
-    assert Adapter.adapter([]) == {:ok, Tesla.Adapter.Hackney}
+  test "without option or config there is no adapter, not even Tesla's httpc" do
+    message =
+      "JokenJwks.HTTP.Tesla found no Tesla adapter: pass :tesla_adapter " <>
+        "or set `config :tesla, adapter: ...`"
 
-    # A real request to a closed local port: hackney reports :econnrefused,
-    # where httpc would report {:failed_connect, _}.
-    assert Adapter.request(:get, "http://127.0.0.1:1/jwks", [], nil, []) ==
-             {:error, :econnrefused}
-  end
+    assert Adapter.adapter([]) == {:error, message}
+    assert Adapter.request(:get, @url, [], nil, []) == {:error, message}
 
-  test "without option, config or hackney, the error names the three fixes" do
-    assert {:error, message} = Adapter.adapter([], Tesla.Adapter.NoSuchHackney)
-
-    assert message ==
-             "JokenJwks.HTTP.Tesla found no Tesla adapter: pass :tesla_adapter, " <>
-               "set `config :tesla, adapter: ...` or add {:hackney, \"~> 4.0\"} to your deps"
+    assert_raise ArgumentError, ~r/found no Tesla adapter/, fn ->
+      TeslaTest.start(tesla_adapter: nil)
+    end
   end
 end

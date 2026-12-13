@@ -36,8 +36,9 @@ A rewrite. See the [migration guide](guides/migrating-from-1x.md) for how each
   and `[:joken_jwks, :http_fetcher, ...]` become `[:joken_jwks, :source, ...]`
   and `[:joken_jwks, :http, :request, ...]`, with different metadata.
 - Requires `telemetry ~> 1.1` and `jose >= 1.11.12`. If your project depends
-  on `hackney`, it must be 4.0.2 or later; on `tesla`, 1.18.3 or later; on
-  `req`, 0.5, 0.6 or 0.7.
+  on `tesla`, it must be 1.18.3 or later; on `req`, 0.5, 0.6 or 0.7.
+- No longer depends on hackney, and has no default Tesla adapter: name one
+  with `tesla_adapter:` or `config :tesla, adapter: ...`.
 
 ### Added
 

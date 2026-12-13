@@ -38,7 +38,9 @@ adapter, and name it in the hook:
 children = [
   {JokenJwks.Source,
    name: MyApp.Keys,
-   http: {JokenJwks.HTTP.Tesla, url: System.fetch_env!("JWKS_URL")},
+   http:
+     {JokenJwks.HTTP.Tesla,
+      url: System.fetch_env!("JWKS_URL"), tesla_adapter: Tesla.Adapter.Hackney},
    initial_fetch: :sync}
 ]
 
@@ -56,14 +58,22 @@ runtime as `init_opts/1` did.
 
 ## Dependencies
 
-In 1.x, Tesla was a required dependency, and hackney, the Tesla adapter it
-used by default, an optional one. In 2.0 neither is required, and there is
-no default HTTP client. To keep using
-Tesla, add both to your own dependencies:
+In 1.x, Tesla was a required dependency, and the Tesla adapter was
+`http_adapter:`, else a configured one, else `Tesla.Adapter.Hackney`. In 2.0
+Tesla is optional, and there is no default HTTP client or Tesla adapter. To
+keep using Tesla, add it to your own dependencies with the client your
+adapter needs:
 
 ```elixir
 {:tesla, "~> 1.18"},
-{:hackney, "~> 4.0"}
+{:hackney, "~> 1.21"}
+```
+
+and name the adapter, either per source with `tesla_adapter:` as in the
+examples here, or for every Tesla client in your application:
+
+```elixir
+config :tesla, adapter: Tesla.Adapter.Hackney
 ```
 
 or switch to `JokenJwks.HTTP.Req` and `{:req, "~> 0.7"}`. See
@@ -124,7 +134,7 @@ raised with it, or set to `:infinity` for the 1.x behaviour:
 ```elixir
 {JokenJwks.Source,
  name: MyApp.Keys,
- http: {JokenJwks.HTTP.Tesla, url: url},
+ http: {JokenJwks.HTTP.Tesla, url: url, tesla_adapter: Tesla.Adapter.Hackney},
  refresh_interval: :timer.hours(48),
  max_age: :timer.hours(72)}
 ```

@@ -126,9 +126,12 @@ defmodule JokenJwks.SourceOptionsTest do
   end
 
   test "accepts the built-in adapters, whose clients are test dependencies" do
-    for adapter <- [JokenJwks.HTTP.Req, JokenJwks.HTTP.Tesla] do
+    for {adapter, opts} <- [
+          {JokenJwks.HTTP.Req, url: "u"},
+          {JokenJwks.HTTP.Tesla, url: "u", tesla_adapter: Tesla.Adapter.Httpc}
+        ] do
       refute function_exported?(adapter, :__missing_dependency__, 0)
-      assert %{id: {Source, :x}} = Source.child_spec(name: :x, http: {adapter, url: "u"})
+      assert %{id: {Source, :x}} = Source.child_spec(name: :x, http: {adapter, opts})
     end
   end
 

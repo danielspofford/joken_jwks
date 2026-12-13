@@ -162,7 +162,7 @@ jobs:
           otp-version: ${{ matrix.otp }}
 
       # A scratch project that depends only on joken, jose, telemetry and
-      # this checkout, so req, tesla and hackney are absent. The test suite
+      # this checkout, so req and tesla are absent. The test suite
       # only simulates that (test/joken_jwks/http/missing_test.exs).
-      - name: Compile in a project without req, tesla and hackney
+      - name: Compile in a project without req and tesla
         run: .github/scripts/compile-without-optional-deps.sh . "$RUNNER_TEMP/scratch"

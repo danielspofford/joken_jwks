@@ -38,15 +38,14 @@ def deps do
 end
 ```
 
-or Tesla, with hackney (the Tesla adapter used unless you configure another
-one):
+or Tesla, with the client behind the Tesla adapter you choose (there is no
+default adapter):
 
 ```elixir
 def deps do
   [
     {:joken_jwks, "~> 2.0"},
-    {:tesla, "~> 1.18"},
-    {:hackney, "~> 4.0"}
+    {:tesla, "~> 1.18"}
   ]
 end
 ```

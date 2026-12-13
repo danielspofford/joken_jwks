@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compiles joken_jwks as a path dependency of a scratch project that depends
 # only on joken, jose and telemetry, so none of the optional dependencies
-# (req, tesla, hackney) is present. Fails on any compiler warning in the
+# (req, tesla) is present. Fails on any compiler warning in the
 # library, then checks that the built-in adapters fail with the
 # missing-dependency message.
 #
@@ -41,7 +41,7 @@ ELIXIR
 
 mix deps.get
 
-for app in req tesla hackney; do
+for app in req tesla; do
   if [ -d "deps/$app" ]; then
     echo "error: $app was fetched, but it must not be a dependency here" >&2
     exit 1

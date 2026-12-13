@@ -59,7 +59,7 @@ Tesla adapter you use.
  http:
    {JokenJwks.HTTP.Tesla,
     url: "https://idp.example.com/.well-known/jwks.json",
-    tesla_adapter: {Tesla.Adapter.Hackney, recv_timeout: 5_000},
+    tesla_adapter: {Tesla.Adapter.Mint, timeout: 5_000},
     middleware: [Tesla.Middleware.Logger]}}
 ```
 
@@ -69,11 +69,10 @@ Tesla adapter you use.
   * `:middleware` - extra Tesla middleware, run before the adapter. Do not
     add a JSON decoding middleware: the fetcher expects the body undecoded.
 
-The Tesla adapter is, in order of preference, the `:tesla_adapter` option,
-the global `config :tesla, adapter: ...`, and `Tesla.Adapter.Hackney`, which
-needs `{:hackney, "~> 4.0"}` in your dependencies. Tesla's own default,
+The Tesla adapter is the `:tesla_adapter` option or, without it, the global
+`config :tesla, adapter: ...`. There is no default: Tesla's own,
 `Tesla.Adapter.Httpc`, is never used implicitly; pass it as `:tesla_adapter`
-to use it. A source fails to start when no adapter can be found this way, or
+to use it. A source fails to start when neither names an adapter, or
 when the adapter is a module that is not available (for example
 `Tesla.Adapter.Finch` without `:finch`).
 
