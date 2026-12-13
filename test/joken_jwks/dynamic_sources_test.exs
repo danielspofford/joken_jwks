@@ -69,14 +69,17 @@ defmodule JokenJwks.DynamicSourcesTest do
     a = keypair(:rsa, %{"kid" => "a"})
     name = {:via, Registry, {ctx.registry, "tenant-a", :meta}}
 
-    {:ok, _pid} =
+    {:ok, pid} =
       DynamicSupervisor.start_child(
         ctx.supervisor,
         {Source, name: name, fetch: fn -> {:ok, jwks([elem(a, 1)])} end, initial_fetch: :sync}
       )
 
+    # Both forms reach the table directly, without calling the source.
+    :sys.suspend(pid)
     assert {:ok, _} = verify(signed(a), name)
     assert {:ok, _} = verify(signed(a), via(ctx, "tenant-a"))
+    :sys.resume(pid)
   end
 
   test "a stopped source is not ready, and a new one can take its name", ctx do
@@ -86,6 +89,8 @@ defmodule JokenJwks.DynamicSourcesTest do
     assert {:ok, _} = verify(signed(old), via(ctx, "tenant"))
 
     :ok = DynamicSupervisor.terminate_child(ctx.supervisor, pid)
+    # The published table ID goes with the source, so nothing leaks per name.
+    assert :persistent_term.get({Source, via(ctx, "tenant")}, nil) == nil
     assert verify(signed(old), via(ctx, "tenant")) == {:error, :jwks_not_ready}
     assert Source.status(via(ctx, "tenant")) == :unready
 
