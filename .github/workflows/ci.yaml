@@ -35,6 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # From the floor in mix.exs (Elixir ~> 1.16) to the newest release,
+        # each Elixir with an OTP it supports. Keep mise.toml on one of these.
         include:
           - elixir: "1.16"
             otp: "26"
@@ -93,7 +95,7 @@ jobs:
         if: ${{ matrix.lint }}
 
       - name: Perform source code static analysis
-        run: mix credo
+        run: mix credo --strict
         if: ${{ matrix.lint }}
         env:
           MIX_ENV: test
@@ -112,5 +114,21 @@ jobs:
           MIX_ENV: test
 
       - name: Run tests
+        run: mix test --warnings-as-errors
+        if: ${{ !matrix.lint }}
+
+      - name: Run tests with coverage
         run: mix coveralls --warnings-as-errors
         if: ${{ matrix.lint }}
+
+      - name: Run dialyzer
+        run: mix dialyzer
+        if: ${{ matrix.lint }}
+        env:
+          MIX_ENV: test
+
+      - name: Build docs
+        run: mix docs --warnings-as-errors
+        if: ${{ matrix.lint }}
+        env:
+          MIX_ENV: test
