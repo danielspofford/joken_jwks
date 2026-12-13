@@ -47,11 +47,10 @@ defmodule JokenJwks.MixProject do
       {:jose, "~> 1.11"},
       {:telemetry, "~> 1.0"},
 
-      # optional: HTTP adapters and certificate validation
+      # optional: HTTP adapters
       {:req, "~> 0.5", optional: true},
       {:tesla, "~> 1.4", optional: true},
       {:hackney, "~> 4.0 and >= 4.0.1", optional: true},
-      {:x509, "~> 0.8", optional: true},
 
       # docs
       {:ex_doc, ">= 0.0.0", only: [:dev, :test], runtime: false},
