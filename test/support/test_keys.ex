@@ -13,6 +13,26 @@ defmodule JokenJwks.TestKeys do
     Map.merge(map, extra)
   end
 
+  @doc """
+  Returns `{private, public}` JWK maps for a freshly generated key, both
+  merged with `extra`.
+  """
+  def keypair(type, extra \\ %{}) do
+    jwk = generate(type)
+    {_, private} = JOSE.JWK.to_map(jwk)
+    {_, public} = JOSE.JWK.to_public_map(jwk)
+    {Map.merge(private, extra), Map.merge(public, extra)}
+  end
+
+  @doc """
+  Signs `claims` with a private JWK map through Joken. `header` holds extra
+  protected header members, such as `"kid"`.
+  """
+  def token(private, alg, header \\ %{}, claims \\ %{"sub" => "test"}) do
+    {:ok, token} = Joken.Signer.sign(claims, Joken.Signer.create(alg, private, header))
+    token
+  end
+
   @doc "Wraps key maps in a JWKS document."
   def jwks(keys), do: %{"keys" => keys}
 
