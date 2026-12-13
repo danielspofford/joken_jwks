@@ -2,7 +2,7 @@ defmodule JokenJwks.MixProject do
   use Mix.Project
 
   @source_url "https://github.com/joken-elixir/joken_jwks"
-  @version "1.8.0"
+  @version "2.0.0-dev"
 
   def project do
     [
@@ -17,7 +17,13 @@ defmodule JokenJwks.MixProject do
       deps: deps(),
       docs: docs(),
       test_coverage: [tool: ExCoveralls],
-      preferred_cli_env: [
+      dialyzer: [plt_local_path: "priv/plts", plt_core_path: "priv/plts"]
+    ]
+  end
+
+  def cli do
+    [
+      preferred_envs: [
         coveralls: :test,
         "coveralls.detail": :test,
         "coveralls.post": :test,
@@ -38,20 +44,25 @@ defmodule JokenJwks.MixProject do
   defp deps do
     [
       {:joken, "~> 2.7"},
-      {:jason, "~> 1.4"},
-      {:tesla, "~> 1.4"},
+      {:jose, "~> 1.11"},
+      {:telemetry, "~> 1.0"},
+
+      # optional: HTTP adapters and certificate validation
+      {:req, "~> 0.5", optional: true},
+      {:tesla, "~> 1.4", optional: true},
       {:hackney, "~> 4.0 and >= 4.0.1", optional: true},
-      {:telemetry, "~> 0.4.2 or ~> 1.0"},
+      {:x509, "~> 0.8", optional: true},
 
       # docs
       {:ex_doc, ">= 0.0.0", only: [:dev, :test], runtime: false},
 
       # linters & coverage
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:excoveralls, "~> 0.14", only: :test},
 
       # tests
-      {:mox, "~> 1.0", only: :test}
+      {:plug, "~> 1.14", only: :test}
     ]
   end
 

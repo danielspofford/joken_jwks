@@ -24,3 +24,6 @@ joken_jwks-*.tar
 
 # Temporary files for e.g. tests.
 /tmp/
+
+# Dialyzer PLTs.
+/priv/plts/
