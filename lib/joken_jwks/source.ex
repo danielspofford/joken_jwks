@@ -31,9 +31,17 @@ defmodule JokenJwks.Source do
       Anything else, and any raise, throw or exit inside the function, is a
       failed refresh. The source itself never crashes because of a fetch.
 
-    * `:http` - fetch over HTTP with `{adapter, adapter_opts}`. This option
-      is validated but not implemented yet; starting a source with it raises.
-      Exactly one of `:fetch` and `:http` is required.
+    * `:http` - fetch over HTTP with `{adapter, adapter_opts}`, where
+      `adapter` implements `JokenJwks.HTTP` (for example
+      `JokenJwks.HTTP.Req` or `JokenJwks.HTTP.Tesla`) and `adapter_opts`
+      is a keyword list with the document's `:url` (required) and the
+      adapter's own options. The source fetches through
+      `JokenJwks.HTTP.Fetcher`, which also turns `Cache-Control` headers into
+      `meta.max_age`. The adapter is checked when the source starts: it must
+      be loadable and export `request/5`, and a built-in adapter whose
+      HTTP client is not in your dependencies fails the start with a message
+      naming the dependency to add. Exactly one of `:fetch` and `:http` is
+      required.
 
     * `:refresh_interval` - milliseconds between successful refreshes.
       Defaults to one hour.
@@ -217,12 +225,6 @@ defmodule JokenJwks.Source do
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
     opts = validate!(opts)
-
-    if Keyword.has_key?(opts, :http) do
-      raise ArgumentError,
-            "the :http option is not implemented yet; use :fetch with your own HTTP call"
-    end
-
     GenServer.start_link(__MODULE__, opts, name: Keyword.fetch!(opts, :name))
   end
 
@@ -409,12 +411,31 @@ defmodule JokenJwks.Source do
 
       {false, true} ->
         check!(opts, :http, &valid_http?/1, "{adapter_module, adapter_opts} with a :url")
+        check_adapter!(opts |> Keyword.fetch!(:http) |> elem(0))
 
       {false, false} ->
         raise ArgumentError, "one of the :fetch and :http options is required"
 
       {true, true} ->
         raise ArgumentError, "the :fetch and :http options are mutually exclusive"
+    end
+  end
+
+  defp check_adapter!(adapter) do
+    cond do
+      not Code.ensure_loaded?(adapter) ->
+        raise ArgumentError, "the :http adapter #{inspect(adapter)} is not available"
+
+      function_exported?(adapter, :__missing_dependency__, 0) ->
+        raise ArgumentError, adapter.__missing_dependency__()
+
+      not function_exported?(adapter, :request, 5) ->
+        raise ArgumentError,
+              "the :http adapter #{inspect(adapter)} does not implement the " <>
+                "JokenJwks.HTTP behaviour (it does not export request/5)"
+
+      true ->
+        :ok
     end
   end
 
@@ -456,7 +477,7 @@ defmodule JokenJwks.Source do
       name: name,
       key: key,
       table: table,
-      fetch: Keyword.fetch!(opts, :fetch),
+      fetch: fetch_fun(opts),
       opts: Map.new(opts),
       status: :loading,
       kids: [],
@@ -468,6 +489,13 @@ defmodule JokenJwks.Source do
     case opts[:initial_fetch] do
       :async -> {:ok, state, {:continue, :initial}}
       :sync -> {:ok, sync_initial(state)}
+    end
+  end
+
+  defp fetch_fun(opts) do
+    case Keyword.fetch(opts, :http) do
+      {:ok, http} -> {JokenJwks.HTTP.Fetcher, :fetch, [http]}
+      :error -> Keyword.fetch!(opts, :fetch)
     end
   end
 

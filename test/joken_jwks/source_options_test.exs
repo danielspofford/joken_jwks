@@ -9,6 +9,10 @@ defmodule JokenJwks.SourceOptionsTest do
 
   defp start(opts), do: Source.start_link(opts)
 
+  defmodule MissingClientAdapter do
+    use JokenJwks.HTTP.Missing, app: :some_client, requirement: "~> 1.0"
+  end
+
   test "requires a keyword list" do
     assert_raise ArgumentError, ~r/keyword list/, fn -> start([:nope]) end
   end
@@ -47,13 +51,33 @@ defmodule JokenJwks.SourceOptionsTest do
     end
   end
 
-  test "validates :http and reports that it is not implemented yet" do
+  test "validates :http" do
     for http <- [SomeAdapter, {SomeAdapter, []}, {SomeAdapter, url: :x}, {"a", url: "u"}] do
       assert_raise ArgumentError, ~r/expected :http to be/, fn -> start(name: :x, http: http) end
     end
+  end
 
-    assert_raise ArgumentError, ~r/:http option is not implemented yet/, fn ->
-      start(name: :x, http: {SomeAdapter, url: "https://example.com/jwks"})
+  test "requires a loadable :http adapter" do
+    assert_raise ArgumentError, "the :http adapter NoSuchAdapter is not available", fn ->
+      start(name: :x, http: {NoSuchAdapter, url: "https://example.com/jwks"})
+    end
+  end
+
+  test "requires the :http adapter to export request/5" do
+    assert_raise ArgumentError, ~r/the :http adapter String does not implement/, fn ->
+      start(name: :x, http: {String, url: "https://example.com/jwks"})
+    end
+  end
+
+  test "rejects a built-in adapter whose client is missing, with the dependency to add" do
+    assert_raise ArgumentError,
+                 ~r/needs the :some_client package.*\{:some_client, "~> 1.0"\}/,
+                 fn ->
+                   start(name: :x, http: {MissingClientAdapter, url: "https://example.com/jwks"})
+                 end
+
+    assert_raise ArgumentError, ~r/needs the :some_client package/, fn ->
+      Source.child_spec(name: :x, http: {MissingClientAdapter, url: "https://example.com/jwks"})
     end
   end
 
