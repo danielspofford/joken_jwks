@@ -149,8 +149,9 @@ defmodule JokenJwks.DefaultResolver do
   current time is compared with the chain's validity periods. Sources that
   are not addressed by the name they were started with (a pid, or a
   `{:global, term}` source on another node) do not memoize, so the chain is
-  validated for every token. The trust anchors are decoded on every
-  resolution, like the other options; that is a few microseconds each.
+  validated for every token. The options, trust anchors included, are
+  validated once per verification (see `JokenJwks`); decoding the anchors
+  is the bulk of that, a few microseconds per anchor.
 
   ## Errors
 
@@ -196,9 +197,15 @@ defmodule JokenJwks.DefaultResolver do
   @impl true
   @spec resolve(map(), keyword()) ::
           {:ok, Joken.Signer.t() | [Joken.Signer.t(), ...]} | {:error, reason()}
-  def resolve(header, opts) when is_map(header) do
-    opts = validate!(opts)
+  def resolve(header, opts) when is_map(header), do: resolve_validated(header, validate!(opts))
 
+  @doc false
+  # resolve/2 with options already returned by validate!/1. The JokenJwks
+  # hook validates its options once per verification and calls this, so
+  # they (and the trust anchors) are not decoded twice.
+  @spec resolve_validated(map(), map()) ::
+          {:ok, Joken.Signer.t() | [Joken.Signer.t(), ...]} | {:error, reason()}
+  def resolve_validated(header, opts) when is_map(header) do
     with {:ok, alg} <- fetch_alg(header, opts.allowed_algs),
          {:ok, kid} <- fetch_kid(header),
          {:ok, keys} <- find(opts.sources, kid, alg, opts.certificates),
@@ -208,7 +215,7 @@ defmodule JokenJwks.DefaultResolver do
   end
 
   @doc false
-  # Validates resolver options; used by the JokenJwks hook too.
+  # Validates and normalizes resolver options for resolve_validated/2.
   @spec validate!(term()) :: map()
   def validate!(opts) do
     unless is_list(opts) and Keyword.keyword?(opts) do

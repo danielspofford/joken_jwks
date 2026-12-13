@@ -40,9 +40,10 @@ defmodule JokenJwks do
       `JokenJwks.Resolver`. The hook calls `module.resolve(header, opts)`.
 
   Invalid options raise `ArgumentError` when a token is verified. The
-  options are validated on every verification: `add_hook/2` stores them in
-  the token module at compile time, and the hook has no earlier point at
-  which to see them.
+  options are validated once on every verification: `add_hook/2` stores them
+  in the token module at compile time, and the hook has no earlier point at
+  which to see them. With `{:chain, trust_anchors: ...}` that includes
+  decoding the anchors, a few microseconds each.
 
   ## Tokens without a `kid`, and `kidless: :any`
 
@@ -67,10 +68,10 @@ defmodule JokenJwks do
 
   @impl Joken.Hooks
   def before_verify(hook_options, {token, _signer}) do
-    {resolver, resolver_opts} = resolver!(hook_options)
+    resolver = resolver!(hook_options)
 
     with {:ok, header} <- peek(token),
-         {:ok, signer} <- resolve(resolver, header, resolver_opts, token) do
+         {:ok, signer} <- resolve(resolver, header, token) do
       {:cont, {token, signer}}
     else
       {:error, reason} -> {:halt, {:error, reason}}
@@ -84,8 +85,8 @@ defmodule JokenJwks do
     end
   end
 
-  defp resolve(resolver, header, opts, token) do
-    case resolver.resolve(header, opts) do
+  defp resolve({resolver, fun, opts}, header, token) do
+    case apply(resolver, fun, [header, opts]) do
       {:ok, %Joken.Signer{} = signer} ->
         {:ok, signer}
 
@@ -127,8 +128,7 @@ defmodule JokenJwks do
         raise ArgumentError, "the JokenJwks hook needs the :sources or the :resolver option"
 
       {nil, default_opts} ->
-        _ = DefaultResolver.validate!(default_opts)
-        {DefaultResolver, default_opts}
+        {DefaultResolver, :resolve_validated, DefaultResolver.validate!(default_opts)}
 
       {resolver, []} ->
         custom_resolver!(resolver)
@@ -140,9 +140,9 @@ defmodule JokenJwks do
     end
   end
 
-  defp custom_resolver!({module, _opts} = resolver) when is_atom(module) do
+  defp custom_resolver!({module, opts}) when is_atom(module) do
     if Code.ensure_loaded?(module) and function_exported?(module, :resolve, 2) do
-      resolver
+      {module, :resolve, opts}
     else
       raise ArgumentError,
             "the :resolver #{inspect(module)} does not implement JokenJwks.Resolver " <>

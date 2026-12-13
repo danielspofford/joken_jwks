@@ -11,8 +11,8 @@ defmodule JokenJwks.Certificates do
   #     thumbprints. The result is stored on the key, so :thumbprint costs a
   #     field read per token.
   #
-  #   * policy!/1 runs on every resolution (resolver options are validated on
-  #     every verification). It decodes the trust anchors, a few microseconds
+  #   * policy!/1 runs once per verification (the hook validates its options
+  #     each time). It decodes the trust anchors, 5 to 10 microseconds
   #     each.
   #
   #   * Path validation depends on the key and the trust anchors, but not on
