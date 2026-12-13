@@ -7,7 +7,8 @@ defmodule JokenJwks.TelemetryHelper do
     [:joken_jwks, :source, :refresh, :exception],
     [:joken_jwks, :source, :status],
     [:joken_jwks, :source, :lookup],
-    [:joken_jwks, :source, :refresh_skipped]
+    [:joken_jwks, :source, :refresh_skipped],
+    [:joken_jwks, :resolver, :certificate_rejected]
   ]
 
   @doc "Forwards the source events for `source` to the calling process."

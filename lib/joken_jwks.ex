@@ -60,6 +60,18 @@ defmodule JokenJwks do
   trigger. Prefer the default `kidless: :single`, and use `:any` only for
   providers that publish several keys without a `kid`, ideally with a short
   `:allowed_algs`.
+
+  ## Telemetry
+
+  The library's `:telemetry` events are documented with the modules that
+  emit them:
+
+    * `[:joken_jwks, :source, ...]` - refreshes, status changes, lookups and
+      skipped refreshes, in `JokenJwks.Source`;
+    * `[:joken_jwks, :http, :request, ...]` - HTTP requests, in
+      `JokenJwks.HTTP.Fetcher`;
+    * `[:joken_jwks, :resolver, :certificate_rejected]` - keys rejected by
+      the `:certificates` policy, in `JokenJwks.DefaultResolver`.
   """
 
   use Joken.Hooks

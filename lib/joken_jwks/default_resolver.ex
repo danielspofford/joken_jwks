@@ -153,6 +153,44 @@ defmodule JokenJwks.DefaultResolver do
   validated once per verification (see `JokenJwks`); decoding the anchors
   is the bulk of that, a few microseconds per anchor.
 
+  ## Telemetry
+
+    * `[:joken_jwks, :resolver, :certificate_rejected]` - a key that fits
+      the token was not used because it failed the `:certificates` policy.
+      Emitted in the caller's process, once per rejected key, and only when
+      a key is rejected, so it costs nothing on tokens that resolve.
+      Measurements: none. Metadata: `source` (as given in `:sources`),
+      `kid` (the key's, possibly `nil`), `kty`, `policy` (`:thumbprint` or
+      `:chain`) and `reason`, one of:
+
+        * `:no_certificate` - the key has no certificate member and the
+          policy requires one;
+        * `:x5c_missing` - the key has `x5t` or `x5t#S256` but no `x5c`;
+        * `:x5c_malformed` - an `x5c` entry is not a base64 DER
+          certificate;
+        * `:key_mismatch` - the leaf certificate holds another public key;
+        * `:x5t_mismatch`, `:x5t_s256_mismatch` - a thumbprint is not the
+          leaf's;
+        * `:untrusted` - no trust anchor issued any certificate in `x5c`;
+        * `{:invalid_path, reason}` - path validation to an anchor failed,
+          with the reason from `:public_key.pkix_path_validation/3`;
+        * `:expired`, `:not_yet_valid` - the current time is outside the
+          validity period of a certificate in the path.
+
+    A token that fails with `:certificate_invalid` is preceded by one such
+    event per fitting key of the source that decided. Attach a handler to
+    see why, for example:
+
+        :telemetry.attach(
+          "log-rejected-certificates",
+          [:joken_jwks, :resolver, :certificate_rejected],
+          fn _event, _measurements, meta, _config ->
+            Logger.info("key \#{inspect(meta.kid)} of \#{inspect(meta.source)} " <>
+              "rejected: \#{inspect(meta.reason)}")
+          end,
+          nil
+        )
+
   ## Errors
 
     * `:missing_alg` - the header has no `alg`, or it is not a string.
@@ -371,9 +409,27 @@ defmodule JokenJwks.DefaultResolver do
   defp certify(keys, :ignore, _source), do: {:found, keys}
 
   defp certify(keys, policy, source) do
-    case Enum.filter(keys, &(Certificates.check(&1, policy, source) == :ok)) do
+    case Enum.filter(keys, &certified?(&1, policy, source)) do
       [] -> {:decided, :certificate_invalid}
       usable -> {:found, usable}
+    end
+  end
+
+  defp certified?(key, policy, source) do
+    case Certificates.check(key, policy, source) do
+      :ok ->
+        true
+
+      {:error, reason} ->
+        :telemetry.execute([:joken_jwks, :resolver, :certificate_rejected], %{}, %{
+          source: source,
+          kid: key.kid,
+          kty: key.kty,
+          policy: policy.check,
+          reason: reason
+        })
+
+        false
     end
   end
 

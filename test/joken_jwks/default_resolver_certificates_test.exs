@@ -291,6 +291,58 @@ defmodule JokenJwks.DefaultResolverCertificatesTest do
     end
   end
 
+  ## Telemetry
+
+  describe "the certificate_rejected event" do
+    defp attach(source) do
+      JokenJwks.TelemetryHelper.attach(source)
+      source
+    end
+
+    defp assert_rejected(source, kid, policy, reason) do
+      assert_received {:telemetry, [:joken_jwks, :resolver, :certificate_rejected], measurements,
+                       metadata}
+
+      assert measurements == %{}
+      assert metadata == %{source: source, kid: kid, kty: "EC", policy: policy, reason: reason}
+    end
+
+    test "says why each fitting key was rejected", ctx do
+      name = attach(source([ctx.foreign_key, ctx.expired_key, ctx.thumbprint_only]))
+      policy = chain(ctx, trust_anchors: [ctx.ec.root, ctx.expired.root])
+      assert_invalid(ctx.ec_key, "ES256", sources: name, certificates: policy)
+
+      # The other root has the same name as the anchors, so the path is tried
+      # and its signature fails.
+      assert_rejected(name, "ec", :chain, {:invalid_path, :invalid_signature})
+      assert_rejected(name, "ec", :chain, :expired)
+      assert_rejected(name, "ec", :chain, :x5c_missing)
+    end
+
+    test "reports :thumbprint rejections and kid-less keys", ctx do
+      required = attach(source([ctx.plain_key]))
+
+      assert_invalid(ctx.plain_key, "ES256",
+        sources: required,
+        certificates: {:thumbprint, require: true}
+      )
+
+      assert_rejected(required, "ec", :thumbprint, :no_certificate)
+
+      mismatched = keypair(ctx.other, Map.take(elem(ctx.ec_key, 1), ["x5c"]))
+      kidless = attach(source([mismatched]))
+      assert_invalid(mismatched, "ES256", [sources: kidless, certificates: :thumbprint], %{})
+      assert_rejected(kidless, nil, :thumbprint, :key_mismatch)
+    end
+
+    test "is not emitted for keys that pass or do not fit", ctx do
+      name = attach(source([ctx.ec_key, ctx.plain_rsa]))
+      assert_resolves(ctx.ec_key, "ES256", sources: name, certificates: chain(ctx))
+
+      refute_received {:telemetry, [:joken_jwks, :resolver, :certificate_rejected], _, _}
+    end
+  end
+
   ## Hook
 
   describe "through the JokenJwks hook" do
