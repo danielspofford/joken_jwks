@@ -30,8 +30,8 @@ defmodule JokenJwks.HTTP.MissingTest do
   end
 
   for {client, file, dep} <- [
-        {:Req, "lib/joken_jwks/http/req.ex", ~S({:req, "~> 0.5"})},
-        {:Tesla, "lib/joken_jwks/http/tesla.ex", ~S({:tesla, "~> 1.4"})}
+        {:Req, "lib/joken_jwks/http/req.ex", ~S({:req, "~> 0.7"})},
+        {:Tesla, "lib/joken_jwks/http/tesla.ex", ~S({:tesla, "~> 1.18"})}
       ] do
     describe "#{client} without its client" do
       setup do

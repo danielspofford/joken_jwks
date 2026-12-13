@@ -3,7 +3,7 @@ defmodule JokenJwks.HTTP.Missing do
   # Defines the stand-in for a built-in adapter whose HTTP client is not in the
   # application's dependencies:
   #
-  #     use JokenJwks.HTTP.Missing, app: :req, requirement: "~> 0.5"
+  #     use JokenJwks.HTTP.Missing, app: :req, requirement: "~> 0.7"
   #
   # `JokenJwks.Source` detects the stand-in through `__missing_dependency__/0`
   # and fails to start with its message; `request/5` raises the same message

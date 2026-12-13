@@ -44,13 +44,13 @@ defmodule JokenJwks.MixProject do
   defp deps do
     [
       {:joken, "~> 2.7"},
-      {:jose, "~> 1.11"},
-      {:telemetry, "~> 1.0"},
+      {:jose, "~> 1.11 and >= 1.11.12"},
+      {:telemetry, "~> 1.1"},
 
       # optional: HTTP adapters
-      {:req, "~> 0.5", optional: true},
-      {:tesla, "~> 1.4", optional: true},
-      {:hackney, "~> 4.0 and >= 4.0.1", optional: true},
+      {:req, "~> 0.5.0 or ~> 0.6.0 or ~> 0.7.0", optional: true},
+      {:tesla, "~> 1.18 and >= 1.18.3", optional: true},
+      {:hackney, "~> 4.0 and >= 4.0.2", optional: true},
 
       # docs
       {:ex_doc, ">= 0.0.0", only: [:dev, :test], runtime: false},

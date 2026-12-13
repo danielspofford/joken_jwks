@@ -3,8 +3,9 @@ if Code.ensure_loaded?(Tesla) do
     @moduledoc """
     A `JokenJwks.HTTP` adapter for [Tesla](https://hexdocs.pm/tesla).
 
-    Needs `{:tesla, "~> 1.4"}` in your dependencies, and the HTTP client
-    behind the Tesla adapter you use.
+    Needs Tesla 1.18.3 or later in your dependencies, for example
+    `{:tesla, "~> 1.18"}`, and the HTTP client behind the Tesla adapter you
+    use (hackney 4.0.2 or later for the default, see below).
 
         {JokenJwks.Source,
          name: MyApp.Keys,
@@ -113,6 +114,6 @@ if Code.ensure_loaded?(Tesla) do
 else
   defmodule JokenJwks.HTTP.Tesla do
     @moduledoc false
-    use JokenJwks.HTTP.Missing, app: :tesla, requirement: "~> 1.4"
+    use JokenJwks.HTTP.Missing, app: :tesla, requirement: "~> 1.18"
   end
 end

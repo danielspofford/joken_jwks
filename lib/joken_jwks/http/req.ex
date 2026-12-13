@@ -3,7 +3,8 @@ if Code.ensure_loaded?(Req) do
     @moduledoc """
     A `JokenJwks.HTTP` adapter for [Req](https://hexdocs.pm/req).
 
-    Needs `{:req, "~> 0.5"}` in your dependencies.
+    Needs Req 0.5, 0.6 or 0.7 in your dependencies, for example
+    `{:req, "~> 0.7"}`.
 
         {JokenJwks.Source,
          name: MyApp.Keys,
@@ -88,6 +89,6 @@ if Code.ensure_loaded?(Req) do
 else
   defmodule JokenJwks.HTTP.Req do
     @moduledoc false
-    use JokenJwks.HTTP.Missing, app: :req, requirement: "~> 0.5"
+    use JokenJwks.HTTP.Missing, app: :req, requirement: "~> 0.7"
   end
 end
