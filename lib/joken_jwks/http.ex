@@ -16,6 +16,10 @@ defmodule JokenJwks.HTTP do
   `adapter_opts` is the keyword list given in the `:http` option. It always
   contains `:url`, which the fetcher also passes as the `url` argument;
   everything else is up to the adapter.
+
+  An adapter may also implement the optional `c:validate/1` callback to
+  check `adapter_opts` when the source starts, so that a misconfiguration
+  fails `JokenJwks.Source.start_link/1` instead of every fetch.
   """
 
   @type method :: :get
@@ -38,4 +42,18 @@ defmodule JokenJwks.HTTP do
               body :: iodata() | nil,
               adapter_opts :: keyword()
             ) :: {:ok, response()} | {:error, term()}
+
+  @doc """
+  Checks `adapter_opts` before the source starts.
+
+  `JokenJwks.Source` calls it, when the adapter exports it, while it validates
+  its options in `start_link/1` and `child_spec/1`. Returning
+  `{:error, message}` makes them raise `ArgumentError` with `message`, so the
+  message should say what is wrong and how to fix it. The check runs once per
+  start, not per fetch, so it may do work such as checking that a module is
+  loaded, but it should not perform requests.
+  """
+  @callback validate(adapter_opts :: keyword()) :: :ok | {:error, String.t()}
+
+  @optional_callbacks validate: 1
 end

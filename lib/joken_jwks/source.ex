@@ -38,10 +38,11 @@ defmodule JokenJwks.Source do
       adapter's own options. The source fetches through
       `JokenJwks.HTTP.Fetcher`, which also turns `Cache-Control` headers into
       `meta.max_age`. The adapter is checked when the source starts: it must
-      be loadable and export `request/5`, and a built-in adapter whose
-      HTTP client is not in your dependencies fails the start with a message
-      naming the dependency to add. Exactly one of `:fetch` and `:http` is
-      required.
+      be loadable and export `request/5`, a built-in adapter whose HTTP
+      client is not in your dependencies fails the start with a message
+      naming the dependency to add, and an adapter that implements
+      `c:JokenJwks.HTTP.validate/1` has `adapter_opts` checked by it.
+      Exactly one of `:fetch` and `:http` is required.
 
     * `:refresh_interval` - milliseconds between successful refreshes.
       Defaults to one hour.
@@ -458,7 +459,7 @@ defmodule JokenJwks.Source do
 
       {false, true} ->
         check!(opts, :http, &valid_http?/1, "{adapter_module, adapter_opts} with a :url")
-        check_adapter!(opts |> Keyword.fetch!(:http) |> elem(0))
+        check_adapter!(Keyword.fetch!(opts, :http))
 
       {false, false} ->
         raise ArgumentError, "one of the :fetch and :http options is required"
@@ -468,7 +469,7 @@ defmodule JokenJwks.Source do
     end
   end
 
-  defp check_adapter!(adapter) do
+  defp check_adapter!({adapter, adapter_opts}) do
     cond do
       not Code.ensure_loaded?(adapter) ->
         raise ArgumentError, "the :http adapter #{inspect(adapter)} is not available"
@@ -481,8 +482,26 @@ defmodule JokenJwks.Source do
               "the :http adapter #{inspect(adapter)} does not implement the " <>
                 "JokenJwks.HTTP behaviour (it does not export request/5)"
 
+      function_exported?(adapter, :validate, 1) ->
+        check_adapter_opts!(adapter, adapter_opts)
+
       true ->
         :ok
+    end
+  end
+
+  defp check_adapter_opts!(adapter, adapter_opts) do
+    case adapter.validate(adapter_opts) do
+      :ok ->
+        :ok
+
+      {:error, message} when is_binary(message) ->
+        raise ArgumentError, message
+
+      other ->
+        raise ArgumentError,
+              "#{inspect(adapter)}.validate/1 must return :ok or {:error, message}, " <>
+                "got: #{inspect(other)}"
     end
   end
 

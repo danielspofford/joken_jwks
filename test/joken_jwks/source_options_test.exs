@@ -13,6 +13,16 @@ defmodule JokenJwks.SourceOptionsTest do
     use JokenJwks.HTTP.Missing, app: :some_client, requirement: "~> 1.0"
   end
 
+  defmodule ValidatingAdapter do
+    @behaviour JokenJwks.HTTP
+
+    @impl true
+    def request(_method, _url, _headers, _body, _opts), do: {:error, :unused}
+
+    @impl true
+    def validate(opts), do: Keyword.fetch!(opts, :validate)
+  end
+
   test "requires a keyword list" do
     assert_raise ArgumentError, ~r/keyword list/, fn -> start([:nope]) end
   end
@@ -78,6 +88,40 @@ defmodule JokenJwks.SourceOptionsTest do
 
     assert_raise ArgumentError, ~r/needs the :some_client package/, fn ->
       Source.child_spec(name: :x, http: {MissingClientAdapter, url: "https://example.com/jwks"})
+    end
+  end
+
+  test "validate/1 is optional for :http adapters" do
+    refute function_exported?(JokenJwks.StubHTTP, :validate, 1)
+
+    assert %{id: {Source, :x}} =
+             Source.child_spec(name: :x, http: {JokenJwks.StubHTTP, url: "u", respond: nil})
+  end
+
+  describe "an :http adapter with validate/1" do
+    defp http(validate),
+      do: {ValidatingAdapter, url: "https://example.com/jwks", validate: validate}
+
+    test "fails the start with the message it returns" do
+      assert_raise ArgumentError, "bad adapter config", fn ->
+        start(name: :x, http: http({:error, "bad adapter config"}))
+      end
+
+      assert_raise ArgumentError, "bad adapter config", fn ->
+        Source.child_spec(name: :x, http: http({:error, "bad adapter config"}))
+      end
+    end
+
+    test "lets the start go ahead when it returns :ok" do
+      assert %{id: {Source, :x}} = Source.child_spec(name: :x, http: http(:ok))
+    end
+
+    test "must return :ok or {:error, message}" do
+      for reply <- [:error, {:error, :atom}, nil] do
+        assert_raise ArgumentError,
+                     ~r/ValidatingAdapter.validate\/1 must return :ok or \{:error, message\}, got: /,
+                     fn -> start(name: :x, http: http(reply)) end
+      end
     end
   end
 

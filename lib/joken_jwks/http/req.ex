@@ -23,6 +23,11 @@ if Code.ensure_loaded?(Req) do
     refreshes with its own backoff. `:req_options` may override both.
     The `accept` header the fetcher sends replaces any `accept` header in
     `:req_options`.
+
+    The source checks `:req_options` when it starts (see
+    `c:JokenJwks.HTTP.validate/1`): it must be a keyword list of options
+    that Req knows, so a misspelt option fails the start rather than every
+    fetch.
     """
 
     @behaviour JokenJwks.HTTP
@@ -32,9 +37,8 @@ if Code.ensure_loaded?(Req) do
     @impl true
     def request(method, url, headers, body, adapter_opts) do
       request =
-        @defaults
-        |> Req.new()
-        |> Req.merge(Keyword.get(adapter_opts, :req_options, []))
+        adapter_opts
+        |> new()
         |> Req.merge(method: method, url: url, headers: headers)
 
       request = if body, do: Req.merge(request, body: body), else: request
@@ -46,6 +50,33 @@ if Code.ensure_loaded?(Req) do
         {:error, reason} ->
           {:error, reason}
       end
+    end
+
+    @impl true
+    def validate(adapter_opts) do
+      options = Keyword.get(adapter_opts, :req_options, [])
+
+      if Keyword.keyword?(options) do
+        check_options(adapter_opts)
+      else
+        {:error,
+         "expected the :req_options option of JokenJwks.HTTP.Req to be a keyword list, " <>
+           "got: #{inspect(options)}"}
+      end
+    end
+
+    defp check_options(adapter_opts) do
+      _ = new(adapter_opts)
+      :ok
+    rescue
+      error in ArgumentError ->
+        {:error, "invalid :req_options for JokenJwks.HTTP.Req: " <> Exception.message(error)}
+    end
+
+    defp new(adapter_opts) do
+      @defaults
+      |> Req.new()
+      |> Req.merge(Keyword.get(adapter_opts, :req_options, []))
     end
 
     defp flatten(headers) do

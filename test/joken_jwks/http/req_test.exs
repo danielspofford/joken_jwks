@@ -152,6 +152,39 @@ defmodule JokenJwks.HTTP.ReqTest do
     assert {:error, {:invalid_response, {:ok, %{body: %{"keys" => _}}}}} = Source.refresh(name)
   end
 
+  describe "validate/1" do
+    test "accepts known req_options, or none" do
+      assert ReqAdapter.validate(url: @url) == :ok
+
+      assert ReqAdapter.validate(
+               url: @url,
+               req_options: [receive_timeout: 1_000, retry: :transient]
+             ) == :ok
+    end
+
+    test "rejects req_options that are not a keyword list" do
+      for options <- [%{retry: false}, [:retry], "retry"] do
+        assert {:error, message} = ReqAdapter.validate(url: @url, req_options: options)
+
+        assert message =~
+                 "expected the :req_options option of JokenJwks.HTTP.Req to be a keyword list"
+      end
+    end
+
+    test "rejects options Req does not know" do
+      assert {:error, message} = ReqAdapter.validate(url: @url, req_options: [recieve_timeout: 1])
+
+      assert message =~
+               "invalid :req_options for JokenJwks.HTTP.Req: unknown option :recieve_timeout"
+    end
+
+    test "fails the source at start" do
+      assert_raise ArgumentError, ~r/unknown option :nope/, fn ->
+        Source.start_link(name: :x, http: {ReqAdapter, url: @url, req_options: [nope: 1]})
+      end
+    end
+  end
+
   describe "request/5" do
     test "returns the raw body and every header value with a lower-case name", %{stub: stub} do
       Req.Test.stub(stub, fn conn ->

@@ -110,6 +110,59 @@ defmodule JokenJwks.HTTP.TeslaTest do
              TeslaAdapter.request(:get, @url, [], nil, tesla_adapter: Tesla.Mock)
   end
 
+  describe "validate/1" do
+    test "accepts an available adapter in any form Tesla takes" do
+      for adapter <- [Tesla.Mock, {Tesla.Mock, []}, fn env -> {:ok, env} end] do
+        assert TeslaAdapter.validate(url: @url, tesla_adapter: adapter) == :ok
+      end
+
+      assert TeslaAdapter.validate(url: @url, tesla_adapter: Tesla.Mock, middleware: []) == :ok
+    end
+
+    test "rejects an adapter module that is not available" do
+      for {adapter, module} <- [
+            {Tesla.Adapter.NoSuchClient, Tesla.Adapter.NoSuchClient},
+            {{Tesla.Adapter.NoSuchClient, []}, Tesla.Adapter.NoSuchClient},
+            # Loaded, but not a Tesla adapter.
+            {String, String}
+          ] do
+        assert {:error, message} = TeslaAdapter.validate(url: @url, tesla_adapter: adapter)
+        assert message =~ "the Tesla adapter #{inspect(module)} is not available"
+      end
+    end
+
+    test "rejects an adapter that is not a module, {module, opts} or a function" do
+      for adapter <- ["hackney", {"m", []}, fn -> :ok end] do
+        assert {:error, message} = TeslaAdapter.validate(url: @url, tesla_adapter: adapter)
+
+        assert message =~
+                 "expected the Tesla adapter to be a module, {module, opts} or a one-arity function"
+      end
+    end
+
+    test "rejects :middleware that is not a list" do
+      assert {:error, message} =
+               TeslaAdapter.validate(
+                 url: @url,
+                 tesla_adapter: Tesla.Mock,
+                 middleware: Tesla.Middleware.Headers
+               )
+
+      assert message =~ "expected the :middleware option of JokenJwks.HTTP.Tesla to be a list"
+    end
+
+    test "fails the source at start" do
+      assert_raise ArgumentError,
+                   ~r/the Tesla adapter Tesla.Adapter.NoSuchClient is not available/,
+                   fn ->
+                     Source.start_link(
+                       name: :x,
+                       http: {TeslaAdapter, url: @url, tesla_adapter: Tesla.Adapter.NoSuchClient}
+                     )
+                   end
+    end
+  end
+
   test "accepts the adapter as {module, opts}", %{a: a} do
     mock({200, [], JOSE.encode(jwks([a]))})
     {name, _pid} = start(tesla_adapter: {Tesla.Mock, []})
@@ -147,7 +200,7 @@ defmodule JokenJwks.HTTP.TeslaAdapterSelectionTest do
 
   test "the :tesla_adapter option comes first" do
     Application.put_env(:tesla, :adapter, Tesla.Adapter.Httpc)
-    assert Adapter.adapter(tesla_adapter: Tesla.Mock) == Tesla.Mock
+    assert Adapter.adapter(tesla_adapter: Tesla.Mock) == {:ok, Tesla.Mock}
 
     {name, _pid} = TeslaTest.start(tesla_adapter: Tesla.Mock)
     assert Source.ready?(name)
@@ -155,18 +208,36 @@ defmodule JokenJwks.HTTP.TeslaAdapterSelectionTest do
 
   test "then config :tesla, adapter:" do
     Application.put_env(:tesla, :adapter, {Tesla.Mock, []})
-    assert Adapter.adapter([]) == {Tesla.Mock, []}
+    assert Adapter.adapter([]) == {:ok, {Tesla.Mock, []}}
 
     {name, _pid} = TeslaTest.start(tesla_adapter: nil)
     assert Source.ready?(name)
   end
 
+  test "the configured adapter is validated too" do
+    Application.put_env(:tesla, :adapter, Tesla.Adapter.NoSuchClient)
+
+    assert_raise ArgumentError,
+                 ~r/the Tesla adapter Tesla.Adapter.NoSuchClient is not available/,
+                 fn ->
+                   TeslaTest.start(tesla_adapter: nil)
+                 end
+  end
+
   test "then Tesla.Adapter.Hackney, never Tesla's httpc default" do
-    assert Adapter.adapter([]) == Tesla.Adapter.Hackney
+    assert Adapter.adapter([]) == {:ok, Tesla.Adapter.Hackney}
 
     # A real request to a closed local port: hackney reports :econnrefused,
     # where httpc would report {:failed_connect, _}.
     assert Adapter.request(:get, "http://127.0.0.1:1/jwks", [], nil, []) ==
              {:error, :econnrefused}
+  end
+
+  test "without option, config or hackney, the error names the three fixes" do
+    assert {:error, message} = Adapter.adapter([], Tesla.Adapter.NoSuchHackney)
+
+    assert message ==
+             "JokenJwks.HTTP.Tesla found no Tesla adapter: pass :tesla_adapter, " <>
+               "set `config :tesla, adapter: ...` or add {:hackney, \"~> 4.0\"} to your deps"
   end
 end
