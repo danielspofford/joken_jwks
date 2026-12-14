@@ -96,8 +96,12 @@ defmodule JokenJwks.TestCerts do
   defp otp_key(jwk) do
     case JOSE.JWK.to_map(jwk) do
       {_, %{"kty" => "OKP", "crv" => "Ed25519", "d" => d, "x" => x}} ->
-        # pkix_test_data/1 takes OTP's record for Ed25519 keys.
-        {:ECPrivateKey, :ecPrivkeyVer1, Base.url_decode64!(d, padding: false),
+        # pkix_test_data/1 takes OTP's record for Ed25519 keys. Its version
+        # field is 1 before OTP 28 and :ecPrivkeyVer1 from OTP 28, so it is
+        # taken from a record this OTP generates.
+        {:ECPrivateKey, version, _, _, _, _} = :public_key.generate_key({:namedCurve, :ed25519})
+
+        {:ECPrivateKey, version, Base.url_decode64!(d, padding: false),
          {:namedCurve, {1, 3, 101, 112}}, Base.url_decode64!(x, padding: false), :asn1_NOVALUE}
 
       _ ->

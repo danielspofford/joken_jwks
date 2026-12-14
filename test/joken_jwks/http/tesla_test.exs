@@ -262,7 +262,8 @@ defmodule JokenJwks.HTTP.TeslaAdapterSelectionTest do
         "or set `config :tesla, adapter: ...`"
 
     assert Adapter.adapter([]) == {:error, message}
-    assert Adapter.request(:get, @url, [], nil, []) == {:error, message}
+    url = "https://idp.example.com/.well-known/jwks.json"
+    assert Adapter.request(:get, url, [], nil, []) == {:error, message}
 
     assert_raise ArgumentError, ~r/found no Tesla adapter/, fn ->
       TeslaTest.start(tesla_adapter: nil)
