@@ -2,7 +2,7 @@ defmodule JokenJwks.MixProject do
   use Mix.Project
 
   @source_url "https://github.com/joken-elixir/joken_jwks"
-  @version "1.8.0"
+  @version "2.0.0-dev"
 
   def project do
     [
@@ -17,7 +17,18 @@ defmodule JokenJwks.MixProject do
       deps: deps(),
       docs: docs(),
       test_coverage: [tool: ExCoveralls],
-      preferred_cli_env: [
+      # CI runs dialyzer in the test env, where test/support calls ExUnit.
+      dialyzer: [
+        plt_local_path: "priv/plts",
+        plt_core_path: "priv/plts",
+        plt_add_apps: [:ex_unit]
+      ]
+    ]
+  end
+
+  def cli do
+    [
+      preferred_envs: [
         coveralls: :test,
         "coveralls.detail": :test,
         "coveralls.post": :test,
@@ -28,7 +39,7 @@ defmodule JokenJwks.MixProject do
 
   def application do
     [
-      extra_applications: [:logger]
+      extra_applications: [:logger, :crypto, :public_key]
     ]
   end
 
@@ -38,20 +49,24 @@ defmodule JokenJwks.MixProject do
   defp deps do
     [
       {:joken, "~> 2.7"},
-      {:jason, "~> 1.4"},
-      {:tesla, "~> 1.4"},
-      {:hackney, "~> 4.0 and >= 4.0.1", optional: true},
-      {:telemetry, "~> 0.4.2 or ~> 1.0"},
+      {:jose, "~> 1.11 and >= 1.11.12"},
+      {:telemetry, "~> 1.1"},
+
+      # optional: HTTP adapters
+      {:req, "~> 0.5.0 or ~> 0.6.0 or ~> 0.7.0", optional: true},
+      {:tesla, "~> 1.18 and >= 1.18.3", optional: true},
 
       # docs
       {:ex_doc, ">= 0.0.0", only: [:dev, :test], runtime: false},
 
       # linters & coverage
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:excoveralls, "~> 0.14", only: :test},
 
       # tests
-      {:mox, "~> 1.0", only: :test}
+      {:plug, "~> 1.14", only: :test},
+      {:mox, "~> 1.2", only: :test}
     ]
   end
 
@@ -71,9 +86,19 @@ defmodule JokenJwks.MixProject do
   defp docs do
     [
       extras: [
-        "CHANGELOG.md",
-        LICENSE: [title: "License"],
-        "README.md": [title: "Overview"]
+        "README.md": [title: "Overview"],
+        "guides/sources.md": [title: "Sources"],
+        "guides/http-adapters.md": [title: "HTTP adapters"],
+        "guides/resolution.md": [title: "Resolution and certificates"],
+        "guides/testing.md": [title: "Testing"],
+        "guides/telemetry.md": [title: "Telemetry"],
+        "guides/migrating-from-1x.md": [title: "Migrating from 1.x"],
+        "guides/compatibility.md": [title: "Compatibility"],
+        "CHANGELOG.md": [title: "Changelog"],
+        LICENSE: [title: "License"]
+      ],
+      groups_for_extras: [
+        Guides: ~r{^guides/}
       ],
       source_url: @source_url,
       source_ref: "v#{@version}",

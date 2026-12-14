@@ -1,4 +1,5 @@
-ExUnit.configure(exclude: [external: true])
+# The Tesla adapter mock for JokenJwks.HTTP.Tesla's tests (Mox with Tesla.Test,
+# Tesla's recommended replacement for the deprecated Tesla.Mock).
+Mox.defmock(JokenJwks.TeslaMock, for: Tesla.Adapter)
+
 ExUnit.start()
-Mox.defmock(TeslaAdapterMock, for: Tesla.Adapter)
-Application.put_env(:tesla, JokenJwks.HttpFetcher, adapter: TeslaAdapterMock)

@@ -35,6 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # From the floor in mix.exs (Elixir ~> 1.16) to the newest release,
+        # each Elixir with an OTP it supports. Keep mise.toml on one of these.
         include:
           - elixir: "1.16"
             otp: "26"
@@ -93,7 +95,7 @@ jobs:
         if: ${{ matrix.lint }}
 
       - name: Perform source code static analysis
-        run: mix credo
+        run: mix credo --strict
         if: ${{ matrix.lint }}
         env:
           MIX_ENV: test
@@ -112,5 +114,55 @@ jobs:
           MIX_ENV: test
 
       - name: Run tests
+        run: mix test --warnings-as-errors
+        if: ${{ !matrix.lint }}
+
+      - name: Run tests with coverage
         run: mix coveralls --warnings-as-errors
         if: ${{ matrix.lint }}
+
+      - name: Run dialyzer
+        run: mix dialyzer
+        if: ${{ matrix.lint }}
+        env:
+          MIX_ENV: test
+
+      - name: Build docs
+        run: mix docs --warnings-as-errors
+        if: ${{ matrix.lint }}
+        env:
+          MIX_ENV: test
+
+  compile_without_optional_deps:
+    name: Compile without optional dependencies
+
+    needs: check_duplicate_runs
+    if: ${{ needs.check_duplicate_runs.outputs.should_skip != 'true' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and the newest toolchain of the test matrix.
+        include:
+          - elixir: "1.16"
+            otp: "26"
+          - elixir: "1.20"
+            otp: "29"
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+
+      # A scratch project that depends only on joken, jose, telemetry and
+      # this checkout, so req and tesla are absent. The test suite
+      # only simulates that (test/joken_jwks/http/missing_test.exs).
+      - name: Compile in a project without req and tesla
+        run: .github/scripts/compile-without-optional-deps.sh . "$RUNNER_TEMP/scratch"
