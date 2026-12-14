@@ -44,8 +44,18 @@ document may be cached, or `{:error, reason}`. Anything else, and a raise,
 throw or exit inside the function, is a failed refresh; the source itself
 does not crash. The function runs in a separate process for every refresh.
 
-Use the `:http` option unless you need something it cannot do: it also reads
-the cache headers and emits the HTTP telemetry events.
+Choose between them by where the document comes from:
+
+  * One `GET` of a URL: use `:http`. The fetcher maps the status, decodes the
+    JSON, turns the cache headers into `max_age` and emits the HTTP telemetry
+    events. For an HTTP client other than Req or Tesla, write an adapter (see
+    [Writing an adapter](http-adapters.md#writing-an-adapter)) rather than a
+    `:fetch` function, which would have to do all of that itself.
+  * Anything else: a file, a secret store, several requests (OIDC discovery,
+    then the `jwks_uri` it names) or a request that first needs a token. Use
+    `:fetch`.
+  * In tests, a `:fetch` function that returns a fixed document is the
+    simplest seam (see [Testing](testing.md)).
 
 `child_spec/1` uses `{JokenJwks.Source, name}` as the child ID, so several
 sources fit in one supervisor without setting `:id`. Invalid options raise

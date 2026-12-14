@@ -78,6 +78,12 @@ when the adapter is a module that is not available (for example
 
 ## Writing an adapter
 
+Write an adapter to fetch with an HTTP client other than Req or Tesla. The
+adapter only performs the request: the fetcher still maps the status,
+decodes the body, reads the cache headers and emits the telemetry events,
+which a `:fetch` function would have to do itself. Use `:fetch` when the
+document does not come from one `GET` (see [Sources](sources.md)).
+
 An adapter is a module implementing the `JokenJwks.HTTP` behaviour:
 
   * `c:JokenJwks.HTTP.request/5` performs one request. It receives the
