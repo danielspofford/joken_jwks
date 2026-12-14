@@ -17,7 +17,12 @@ defmodule JokenJwks.MixProject do
       deps: deps(),
       docs: docs(),
       test_coverage: [tool: ExCoveralls],
-      dialyzer: [plt_local_path: "priv/plts", plt_core_path: "priv/plts"]
+      # CI runs dialyzer in the test env, where test/support calls ExUnit.
+      dialyzer: [
+        plt_local_path: "priv/plts",
+        plt_core_path: "priv/plts",
+        plt_add_apps: [:ex_unit]
+      ]
     ]
   end
 
